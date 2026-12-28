@@ -230,14 +230,14 @@ def wall_style(b):
     if b.nature == 'Eglise': return RUBBLE, (206, 192, 164)
     if b.nature == 'Serre': return METAL, (222, 232, 230)
     if b.light: return ((WOOD, (150, 132, 112)) if q[0] < .4 else (CONCRETE, (186, 182, 174)) if q[0] < .7 else (PLASTER, OLD[int(q[1]*9.99)]))
-    if b.use == 'Agricole' or (b.use in ('Annexe', 'Indifférencié') and b.old and q[0] < .55): return RUBBLE, (204+q[1]*18, 188+q[1]*18, 158+q[1]*18)
+    if b.use == 'Agricole' or (b.use in ('Annexe', 'Indifférencié') and b.old and q[0] < .34): return RUBBLE, (204+q[1]*18, 188+q[1]*18, 158+q[1]*18)
     if b.big and b.use != 'Sportif': return (METAL, [(214, 214, 208), (188, 196, 200), (200, 190, 172), (150, 162, 168)][int(q[1]*3.99)]) if q[0] < .7 else (CONCRETE, (196, 192, 184))
     if b.mur == '4' and q[2] < .45: return BRICK, (166+q[3]*12, 118+q[3]*14, 98+q[3]*12)
     if b.mur == '2': return RUBBLE, (188, 158, 122)
     if b.old:
         c = OLD[int(q[1]*9.99)]
-        if b.mur == '1' and q[0] < .35: return RUBBLE, (214, 198, 168)
-        return (AGED if q[0] < .34 else RUBBLE if q[0] < .44 else BRICK if q[0] < .48 else PLASTER), (c if not .44 <= q[0] < .48 else (164, 122, 104))
+        if b.mur == '1' and q[0] < .13: return RUBBLE, (214, 198, 168)
+        return (AGED if q[0] < .27 else RUBBLE if q[0] < .32 else BRICK if q[0] < .35 else PLASTER), (c if not .32 <= q[0] < .35 else (164, 122, 104))
     return PLASTER, NEW[int(q[1]*6.99)]
 
 def build_building(b, M, inst, seg, ctx):
@@ -718,7 +718,7 @@ def street():
             p, p2 = l.interpolate(u), l.interpolate(u+.5); d = np.array([p2.x-p.x, p2.y-p.y])/.5; q = np.array([p.x, p.y])+np.array([-d[1], d[0]])*sd*(r['w']/2-.95); h = rnd(f'{q[0]:.1f}{q[1]:.1f}')
             a = math.atan2(d[1], d[0])
             if h[0] < .2 and not zu.contains(Point(q)) and not bld_u.intersects(crect(*q, a)): props.append(('car', *q, a+(math.pi if sd > 0 else 0)))
-    G_.update(marks=marks, zebra=zebra, props=props, mtree=STRtree(marks), ztree=STRtree(zebra))
+    G_.update(marks=marks, zebra=zebra, props=props, mtree=STRtree(marks), ztree=STRtree(zebra), FL=public())
 
 def bridge_mesh(r, M, seg):
     c = r['c']; w = r['w']/2; pv = r['paved']; hw = w+(1.35 if pv else .3); wat = unary_union(water)
@@ -771,6 +771,8 @@ def tile(key):
             t_, n_, c_ = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]), np.array([x, y]); Z = float(gr.z(x, y)); Rq = [c_+t_*u+n_*v for u, v in ((-2, -.85), (2, -.85), (2, .85), (-2, .85))]
             for u_, v_ in zip(Rq, Rq[1:]+Rq[:1]): seg.append((*u_, *v_, Z-.3, Z+1.4))
     if x0 <= E0-359.5 < x0+TILE and y0 <= N0+354 < y0+TILE: landmarks.peniche(M, inst, K, float(R.sample(gr.level, 1, np.array([E0-359.5]), np.array([N0+356]))[0]))
+    for q, nn, z, n, fl in FL:
+        if fl and x0 <= q[0] < x0+TILE and y0 <= q[1] < y0+TILE: landmarks.drapeaux(M, inst, K, q[0]+nn[0]*.05, q[1]+nn[1]*.05, math.degrees(math.atan2(nn[1], nn[0])), z+1.25)
     # eau : surface plane par petites cellules
     W = Mesh()
     for g in water:
@@ -843,6 +845,25 @@ def spots():
         P = Point(E0+p[0], N0+p[1]); r = pr[tr.nearest(P)]; q = r['l'].interpolate(r['l'].project(P)); d = np.array([q.x-P.x, q.y-P.y]); d /= max(np.linalg.norm(d), .1); q = np.array([q.x, q.y])+d*(r['w']/2-.6)
         out.append(dict(n=n, x=round(float(q[0]-E0), 1), z=round(float(-(q[1]-N0)), 1), a=round(math.degrees(math.atan2(-d[0], -d[1])) % 360)))
     return out
+PUBLIC = [('Mairie de', 'Mairie', 1), ('Poste de', 'La Poste', 0), ('Brigade de Gendarmerie', 'Gendarmerie nationale', 1), ("Centre d'Incendie", 'Sapeurs-pompiers', 0), ('Collège', None, 1), ('École', None, 1), ('Cinéma', 'Cinéma le Renaissance', 0), ('France Services de', 'France Services', 0), ("Bureau d'Information", 'Office de tourisme', 0), ('Services Administratifs', 'Bassée-Montois', 0)]
+def public():
+    """Enseignes et drapeaux des équipements publics : façade la mieux tournée vers la rue."""
+    out = []; hv = [b for b in bl if not b.light and b.p.area > 40]; bt = STRtree([b.p for b in hv]); pr = [r for r in rd if r['paved'] and r['lv'] == 0]; rt = STRtree([r['l'] for r in pr])
+    for f in load('zone_d_activite_ou_d_interet'):
+        n = f['properties'].get('toponyme') or ''; m = next((k for k in PUBLIC if n.startswith(k[0])), None)
+        if not m: continue
+        P = shape(f['geometry']).centroid; b = hv[bt.nearest(P)]; l = pr[rt.nearest(b.p)]['l']; best = None
+        c = np.array(b.p.exterior.coords)[:, :2]; c = c[::-1] if b.p.exterior.is_ccw else c
+        for a, d in zip(c[:-1], c[1:]):
+            ln = np.linalg.norm(d-a)
+            if ln < 3: continue
+            t = (d-a)/ln; nn = np.array([-t[1], t[0]]); q = (a+d)/2; r = np.array(l.interpolate(l.project(Point(q))).coords[0])-q; h = np.linalg.norm(r)
+            if bld_u.contains(Point(q+nn*.3)): continue
+            sc = h-min(ln, 25)*.6-(r@nn)/max(h, .1)*14
+            if best is None or sc < best[0]: best = (sc, q, nn)
+        if not best: continue
+        q, nn = best[1:]; zt = max([float(R_.z(q-nn*.05)) for p_, R_ in b.parts if p_.buffer(.1).contains(Point(q-nn*.05))] or [b.gz+4]); zg = float(gr.z(*(q+nn*.1))); out.append((q, nn, min(zg+3.25, zt-.45), m[1] or n, m[2]))
+    return out
 def signs():
     """Plaques de rue sur les murs proches des carrefours et panneaux d'entrée de ville (vrais noms, emplacement choisi)."""
     out, used = [], collections.defaultdict(list); hv = [b for b in bl if not b.light and b.p.area > 25]; bt = STRtree([b.p for b in hv]); ends = collections.defaultdict(list)
@@ -872,6 +893,7 @@ def signs():
                     if zt-zg < 3.1: continue
                     best = (sc, o, zg+2.62, math.atan2(nn[1], nn[0]))
             if best: used[n].append(E); out.append([*[round(float(v), 2) for v in (best[1][0]-E0, best[2]-H0, -(best[1][1]-N0), best[3])], n, 0])
+    for q, nn, z, n, fl in public(): o = q+nn*.09; out.append([*[round(float(v), 2) for v in (o[0]-E0, z-H0, -(o[1]-N0), math.atan2(nn[1], nn[0]))], n, 2])
     com = [(f['properties']['nom_officiel'], shape(f['geometry'])) for f in load('communes')]; done = []
     for e, L in ends.items():
         u, v = [r for r in L if r['urb'] and r['imp'] <= 4 and r['nat'] != 'Rond-point'], [r for r in L if not r['urb'] and r['imp'] <= 4 and r['w'] >= 4 and r['nat'] != 'Rond-point']
@@ -883,7 +905,7 @@ def signs():
         o = p+np.array([d[1], -d[0]])*(u[0]['w']/2+1.5)
         if not nm or any(np.linalg.norm(o-k) < 60 for k in done) or bld_u.distance(Point(o)) < .8: continue
         done.append(o); out.append([*[round(float(v), 2) for v in (o[0]-E0, float(gr.z(*o))-H0, -(o[1]-N0), math.atan2(-d[1], -d[0]))], nm[0], 1])
-    print('panneaux : %d plaques de rue, %d entrées de ville' % (len(out)-len(done), len(done))); return out
+    print('panneaux : %d plaques, %d enseignes, %d entrées de ville' % tuple(sum(x[5] == k for x in out) for k in (0, 2, 1))); return out
 def world_json(done):
     names = collections.defaultdict(list)
     for r in rd:
