@@ -479,7 +479,7 @@ def drape(poly, tile, M, ground, dz, col, layer, cell=5.0, skirt=None, uvs=None,
             v, I = tri2d(q)
             if len(I): M.add(np.c_[v, ground.z(v[:, 0], v[:, 1])+dz], (0, 0, 1), v-tile, col, layer, I)
     if skirt:
-        lo, scol, sl = skirt; T = box(*clip) if clip else None
+        lo, scol, sl = skirt[:3]; fl = skirt[3] if len(skirt) > 3 else 0      # fl : largeur de l'accotement en pente
         for r in lines(poly.boundary):
             c = np.array(shapely.segmentize(r, 5).coords)[:, :2]
             for a, d in zip(c[:-1], c[1:]):
@@ -490,6 +490,9 @@ def drape(poly, tile, M, ground, dz, col, layer, cell=5.0, skirt=None, uvs=None,
                 t = (d-a)/L; n = np.array([t[1], -t[0]]);
                 if poly.contains(Point(m+n*.03)): a, d, n = d, a, -n
                 za, zd = float(ground.z(*a)), float(ground.z(*d))
+                if fl:
+                    a2, d2 = a+(n-t*.15)*fl, d+(n+t*.15)*fl; P = [[*a, za+dz], [*d, zd+dz], [*d2, float(ground.z(*d2))+lo], [*a2, float(ground.z(*a2))+lo]]; Q = np.array(P)
+                    I = [0, 1, 2, 0, 2, 3] if (Q[1, 0]-Q[0, 0])*(Q[2, 1]-Q[0, 1])-(Q[1, 1]-Q[0, 1])*(Q[2, 0]-Q[0, 0]) > 0 else [0, 2, 1, 0, 3, 2]; M.add(P, (n[0]*.15, n[1]*.15, .98), Q[:, :2]-tile, scol, sl, I); continue
                 M.quad([*a, za+lo], [*d, zd+lo], [*d, zd+dz], [*a, za+dz], [*n, 0], scol, sl)
 
 def dashes(l, w, on, off, start=0):
@@ -666,6 +669,8 @@ def prep():
 def street():
     """Mobilier urbain, marquages et panneaux."""
     G_ = globals(); marks, props = [], []; rt = STRtree([r['l'] for r in rd]); zebra = []
+    for g in polys(unary_union([r['l'].buffer(r['w']/2) for r in rd if r['nat'] == 'Rond-point'])):      # liseré blanc autour de l'îlot des ronds-points
+        marks += [Polygon(h).buffer(.38).difference(Polygon(h).buffer(.2)) for h in g.interiors if Polygon(h).area > 8]
     for r in rd:
         if not r['paved'] or r['lv'] or r['nat'] == 'Rond-point' or r['l'].length < 14: continue
         l = r['l']; c = shapely.ops.substring(l, 4, l.length-4) if l.length > 20 else l
@@ -748,10 +753,10 @@ def tile(key):
         c = b.p.centroid
         if x0 <= c.x < x0+TILE and y0 <= c.y < y0+TILE: build_building(b, M, inst, seg, ctx)
     nb = M.n
-    rp = RP.intersection(bx); drape(rp, o, M, gr, .03, (134, 132, 129), ASPHALT, skirt=(-.35, (90, 84, 76), ASPHALT), clip=clip)
-    drape(Pk.intersection(bx), o, M, gr, .03, (140, 138, 135), ASPHALT, skirt=(-.35, (90, 84, 76), ASPHALT), clip=clip)
-    sw = SW.intersection(bx); curb = sw.intersection(RP.buffer(.16)); drape(sw.difference(curb), o, M, gr, .12, (158, 154, 148), ASPHALT, skirt=(-.3, (178, 174, 166), CONCRETE), clip=clip)
-    drape(curb, o, M, gr, .125, (190, 186, 178), CONCRETE, skirt=(-.3, (186, 182, 174), CONCRETE), clip=clip)
+    rp = RP.intersection(bx); drape(rp, o, M, gr, .03, (134, 132, 129), ASPHALT, cell=G, skirt=(-.05, (138, 134, 124), GRAVEL, .5), clip=clip)
+    drape(Pk.intersection(bx), o, M, gr, .03, (140, 138, 135), ASPHALT, cell=G, skirt=(-.05, (138, 134, 124), GRAVEL, .4), clip=clip)
+    sw = SW.intersection(bx); curb = sw.intersection(RP.buffer(.16)); drape(sw.difference(curb), o, M, gr, .12, (158, 154, 148), ASPHALT, cell=G, skirt=(-.3, (178, 174, 166), CONCRETE), clip=clip)
+    drape(curb, o, M, gr, .125, (190, 186, 178), CONCRETE, cell=G, skirt=(-.3, (186, 182, 174), CONCRETE), clip=clip)
     for g in marks_in(mtree, marks, bx): drape(g, o, M, gr, .045, (232, 232, 228), ASPHALT)
     for g in marks_in(ztree, zebra, bx): drape(g, o, M, gr, .045, (236, 236, 232), ASPHALT)
     for r in bridges:
@@ -838,6 +843,47 @@ def spots():
         P = Point(E0+p[0], N0+p[1]); r = pr[tr.nearest(P)]; q = r['l'].interpolate(r['l'].project(P)); d = np.array([q.x-P.x, q.y-P.y]); d /= max(np.linalg.norm(d), .1); q = np.array([q.x, q.y])+d*(r['w']/2-.6)
         out.append(dict(n=n, x=round(float(q[0]-E0), 1), z=round(float(-(q[1]-N0)), 1), a=round(math.degrees(math.atan2(-d[0], -d[1])) % 360)))
     return out
+def signs():
+    """Plaques de rue sur les murs proches des carrefours et panneaux d'entrée de ville (vrais noms, emplacement choisi)."""
+    out, used = [], collections.defaultdict(list); hv = [b for b in bl if not b.light and b.p.area > 25]; bt = STRtree([b.p for b in hv]); ends = collections.defaultdict(list)
+    for r in rd:
+        if r['paved'] and not r['lv']:
+            for p in (r['l'].coords[0], r['l'].coords[-1]): ends[(round(p[0], 1), round(p[1], 1))].append(r)
+    for e, L in ends.items():
+        if len({r['name'] for r in L}) < 2: continue
+        E = np.array(e)
+        for r in L:
+            n = accent(r['name'])
+            if not n or not r['urb'] or any(np.linalg.norm(E-u) < 32 for u in used[n]): continue
+            best = None
+            for bi in bt.query(Point(e).buffer(24)):
+                b = hv[bi]; c = np.array(b.p.exterior.coords)[:, :2]
+                if b.p.exterior.is_ccw: c = c[::-1]
+                for a, d in zip(c[:-1], c[1:]):
+                    ln = np.linalg.norm(d-a)
+                    if ln < 2.2: continue
+                    t = (d-a)/ln; nn = np.array([-t[1], t[0]])      # normale vers l'extérieur (contour horaire)
+                    q = a+t*.75 if np.linalg.norm(a-E) < np.linalg.norm(d-E) else d-t*.75; o = q+nn*.06; s = r['l'].project(Point(q)); f = np.array(r['l'].interpolate(s).coords[0]); g_ = f-q; dist = np.linalg.norm(g_)
+                    if dist < .5 or dist > r['w']/2+7 or g_@nn/dist < .85 or s < .5 or s > r['l'].length-.5: continue
+                    sc = np.linalg.norm(q-E)+dist*.5
+                    if best and sc >= best[0]: continue
+                    if bld_u.contains(Point(q+nn*.25)) or LineString([q+nn*.3, f]).intersects(bld_u): continue
+                    zt = max([float(R_.z(q-nn*.05)) for p_, R_ in b.parts if p_.buffer(.1).contains(Point(q-nn*.05))] or [0]); zg = float(gr.z(*o))
+                    if zt-zg < 3.1: continue
+                    best = (sc, o, zg+2.62, math.atan2(nn[1], nn[0]))
+            if best: used[n].append(E); out.append([*[round(float(v), 2) for v in (best[1][0]-E0, best[2]-H0, -(best[1][1]-N0), best[3])], n, 0])
+    com = [(f['properties']['nom_officiel'], shape(f['geometry'])) for f in load('communes')]; done = []
+    for e, L in ends.items():
+        u, v = [r for r in L if r['urb'] and r['imp'] <= 4 and r['nat'] != 'Rond-point'], [r for r in L if not r['urb'] and r['imp'] <= 4 and r['w'] >= 4 and r['nat'] != 'Rond-point']
+        if not u or not v: continue
+        u.sort(key=lambda r: -r['l'].length)
+        if u[0]['l'].length < 25: continue
+        l = u[0]['l']; l = l if np.hypot(l.coords[0][0]-e[0], l.coords[0][1]-e[1]) < 1 else LineString(l.coords[::-1]); p, q = np.array(l.interpolate(2).coords[0]), np.array(l.interpolate(5).coords[0]); d = (q-p)/max(np.linalg.norm(q-p), .1)
+        nm = [n for n, g in com if g.contains(l.interpolate(min(40, l.length)))]
+        o = p+np.array([d[1], -d[0]])*(u[0]['w']/2+1.5)
+        if not nm or any(np.linalg.norm(o-k) < 60 for k in done) or bld_u.distance(Point(o)) < .8: continue
+        done.append(o); out.append([*[round(float(v), 2) for v in (o[0]-E0, float(gr.z(*o))-H0, -(o[1]-N0), math.atan2(-d[1], -d[0]))], nm[0], 1])
+    print('panneaux : %d plaques de rue, %d entrées de ville' % (len(out)-len(done), len(done))); return out
 def world_json(done):
     names = collections.defaultdict(list)
     for r in rd:
@@ -848,7 +894,7 @@ def world_json(done):
     for c, t in ways:
         if t.get('power') == 'minor_line' and t.get('cables') != 'underground': wires.append([round(float(v), 1) for x, y in c for v in (x-E0, float(gr.z(x, y))-H0, -(y-N0))])
     br = [dict(p=[[round(float(x-E0), 2), round(float(z-H0), 2), round(float(-(y-N0)), 2)] for x, y, z in r['c']], w=round(r['w']/2+(1.35 if r['paved'] else .3), 2)) for r in bridges]
-    json.dump(dict(tile=TILE, step=G, h0=H0, kinds=KINDS, bounds=[B[0]-E0, -(B[3]-N0), B[2]-E0, -(B[1]-N0)], tiles=[list(k) for k in sorted(done)], roads=[dict(n=accent(n), l=l) for n, l in names.items()], communes=com, places=pl, spots=spots(), wires=wires, bridges=br), open(f'{OUT}/world.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+    json.dump(dict(tile=TILE, step=G, h0=H0, kinds=KINDS, bounds=[B[0]-E0, -(B[3]-N0), B[2]-E0, -(B[1]-N0)], tiles=[list(k) for k in sorted(done)], roads=[dict(n=accent(n), l=l) for n, l in names.items()], communes=com, places=pl, spots=spots(), signs=signs(), wires=wires, bridges=br), open(f'{OUT}/world.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 
 def main():
     import multiprocessing as mp

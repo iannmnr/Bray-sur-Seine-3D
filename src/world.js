@@ -1,3 +1,4 @@
+import { signsMesh } from './signs.js';
 import * as THREE from 'three';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { bin, bitmap, json, pad4 } from './data.js';
@@ -10,7 +11,7 @@ export class World {
     const step = (n => () => progress(++n / 10))(0), t = p => p.then(v => (step(), v));
     const [idx, sky, env, skyImg, kinds, trees, far, farH, mats, farB] = await Promise.all([t(json('w/world.json')), t(json('a/sky.json')), t(fetch('a/env.bin').then(r => r.arrayBuffer())), t(bitmap('a/sky.webp')), t(bin('a/kinds.bin')), t(bin('a/trees.bin')), t(bitmap('w/far.webp')), t(fetch('w/far.h').then(r => r.arrayBuffer())), t(this.materials()), t(bin('w/far.bin'))]);
     this.idx = idx; this.T = idx.tile; this.has = new Set(idx.tiles.map(k => k.join('_'))); this.lights(sky, new Uint16Array(env), skyImg); this.objects(kinds); this.trees(trees); this.farTerrain(far, new Uint16Array(farH)); this.wires();
-    this.mWorld = M.worldMaterial(); this.dWorld = M.worldDepth(); this.mWater = M.waterMaterial(); this.mLod = M.lodMaterial(); this.mImp = M.impostorMaterial(); this.groundIndex(); this.horizon(farB); this.grassInit();
+    this.mWorld = M.worldMaterial(); this.dWorld = M.worldDepth(); this.mWater = M.waterMaterial(); this.mLod = M.lodMaterial(); this.mImp = M.impostorMaterial(); this.groundIndex(); this.horizon(farB); this.grassInit(); signsMesh(this.idx.signs || []).then(m => this.scene.add(m));
   }
   // tableaux de matières (couleur + relief)
   async materials(size = matSize()) {
