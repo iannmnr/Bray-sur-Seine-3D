@@ -1,0 +1,11 @@
+{
+  "name": "bray-sur-seine-3d",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2022 --outfile=site/app.js",
+    "dev": "esbuild src/main.js --bundle --format=esm --target=es2022 --outfile=site/app.js --servedir=site --serve=8080"
+  },
+  "dependencies": { "three": "0.188.0" },
+  "devDependencies": { "esbuild": "*", "@fontsource/barlow-condensed": "*", "@fontsource-variable/fraunces": "*" }
+}

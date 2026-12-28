@@ -6,6 +6,7 @@ WORK = os.path.join(ROOT, 'work'); RAW = os.path.join(WORK, 'raw'); SITE = os.pa
 E0, N0, H0 = 717759.0, 6812717.0, 50.0
 TILE = 250.0   # côté d'une tuile du monde (m)
 INSEE = ('77051', '77321')
+SUN_AZ, SUN_EL = 215.0, 47.86   # soleil : azimut depuis le nord, hauteur (celle du ciel photographié)
 os.makedirs(RAW, exist_ok=True)
 
 def load(name):
