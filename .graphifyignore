@@ -1,0 +1,11 @@
+# Données et fichiers 3D : inutiles dans le graphe du code
+data/
+*.glb
+*.gltf
+*.blend
+*.geojson
+*.tif
+*.png
+*.jpg
+*.webp
+*.ktx2
