@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { signsMesh } from './signs.js';
 import { Sun } from './sun.js';
-import { at, bin, bitmap, json, pad4 } from './data.js';
+import { load, bin, bitmap, json, pad4 } from './data.js';
 import { job, tell } from './crew.js';
 import { treeTint } from './jobs.js';
 import * as M from './materials.js';
@@ -16,7 +16,7 @@ export class World {
     const mat0 = this.mat;
     const gl = this.r.getContext(); this.bc = !!(gl.getExtension('WEBGL_compressed_texture_s3tc') && gl.getExtension('WEBGL_compressed_texture_s3tc_srgb')); this.aniso = Math.min(8, this.r.capabilities.getMaxAnisotropy()); M.noiseTexture();
     const step = (n => () => progress(++n / 10))(0), t = p => p.then(v => (step(), v)), idxP = json('w/world.json').then(v => (tell('init', { kinds: v.kinds }), v));
-    const [idx, sky, env, skyImg, kinds, trees, far, farH, , farB] = await Promise.all([t(idxP), t(json('a/sky.json')), t(fetch(at('a/env.bin')).then(r => r.arrayBuffer())), t(this.skyImage()), t(bin('a/kinds.bin')), t(bin('a/trees.bin')), t(job('image', { url: 'w/far.webp', w: 2048, h: 4096, on: this.bc, max: this.bc ? 4096 : 2048 })), t(fetch(at('w/far.h')).then(r => r.arrayBuffer())), t(this.materials()), t(bin('w/far.bin'))]);
+    const [idx, sky, env, skyImg, kinds, trees, far, farH, , farB] = await Promise.all([t(idxP), t(json('a/sky.json')), t(load('a/env.bin').then(r => r.arrayBuffer())), t(this.skyImage()), t(bin('a/kinds.bin')), t(bin('a/trees.bin')), t(job('image', { url: 'w/far.webp', w: 2048, h: 4096, on: this.bc, max: this.bc ? 4096 : 2048 })), t(load('w/far.h').then(r => r.arrayBuffer())), t(this.materials()), t(bin('w/far.bin'))]);
     this.idx = idx; this.T = idx.tile; this.has = new Set(idx.tiles.map(k => k.join('_'))); this.lights(sky, new Uint16Array(env), skyImg); this.objects(kinds); this.trees(trees); this.farTerrain(this.texture(far, true, this.aniso), new Uint16Array(farH)); this.wires();
     this.mWorld = M.worldMaterial(); this.mFence = M.fenceMaterial(); this.mWater = M.waterMaterial(); this.mLod = M.lodMaterial(); this.mImp = M.impostorMaterial(); this.groundIndex(); this.horizon(farB); this.grassInit(); this.order(); signsMesh(this.idx.signs || []).then(m => this.scene.add(m)); if (this.mat !== mat0) this.skyImage().then(im => this.setSky(im));
   }
@@ -158,7 +158,7 @@ export class World {
   async load(k) {
     this.busy++; const [i, j] = k.split('_').map(Number), t = { ready: false, i, j }; this.tiles.set(k, t);
     try { this.done.push([k, t, await job('tile', { k, on: this.bc, max: this.bc ? 1024 : 512 }, true)]); }
-    catch (e) { console.warn('tuile', k, e.message); this.tiles.delete(k); this.has.delete(k); this.wanted.delete(k); }
+    catch (e) { console.warn('tuile', k, e.message); this.tiles.delete(k); this.wanted.delete(k); setTimeout(() => { this.dirtyR = true; }, 15000); }
     this.busy--;
   }
   build(k, t, d) {

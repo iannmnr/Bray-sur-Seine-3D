@@ -22,7 +22,7 @@ Mise en ligne : un push sur `main` publie `site/` (Worker Cloudflare à fichiers
 - 10 vues du dessus comparées à la photo aérienne ; marche (rue, trottoir, jardin, mur, berge, pont, changement de tuile) sans erreur de console, en local et sur le site public.
 - `tools/tests/acces.py` : 97,7 à 99,3 % des espaces extérieurs atteignables à pied dans 4 secteurs. `tools/tests/tactile.mjs` : téléphone.
 - `tools/tests/bench.mjs <niveau>` (1366×768), mémoire graphique avant → après : léger 345 → 96 Mo, normal 527 → 214 Mo, élevé 739 → 283 Mo ; nouveaux niveaux : mini 78 Mo, ultra 394 Mo. Triangles dessinés : 2 à 4 fois moins. Premier chargement 12 à 14 Mo en Performances, 24 à 26 Mo en Qualité.
-- `tools/tests/gpu.mjs` (détection de 25 cartes), `cadence.mjs` (réglage automatique sur machines simulées), `memoire.mjs` (pas de fuite sur une longue balade).
+- `tools/tests/pannes.mjs` : démarre malgré une requête sur cinq en échec. `gpu.mjs` (détection de 25 cartes), `cadence.mjs` (réglage automatique sur machines simulées), `memoire.mjs` (pas de fuite sur une longue balade).
 - Non mesuré : fluidité sur un vrai ordinateur (rendu logiciel seulement ici).
 
 ## Choix notés

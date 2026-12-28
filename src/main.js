@@ -72,7 +72,7 @@ canvas.addEventListener('click', () => { if (mode === 'walk' && player.active &&
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); $('load').textContent = 'La carte graphique a été interrompue. Recharge la page.'; });
 (async () => {
   apply(); try { await world.init(p => hud.progress(p * .7)); hud.spots(); apply(); world.update(new THREE.Vector3(-225, 0, -95), 0); await world.leafP; } catch (e) { hud.fail(e); throw e; }
-  requestAnimationFrame(frame); const n0 = Math.max(1, world.wanted.size); const w = setInterval(() => { const got = world.live.size; hud.progress(.7 + .3 * Math.min(1, got / Math.min(n0, 9))); if (got >= Math.min(n0, 9)) { clearInterval(w); hud.ready(); } }, 120);
+  requestAnimationFrame(frame); const w = setInterval(() => { const got = world.live.size, n = Math.max(1, Math.min(world.wanted.size, 9)); hud.progress(.7 + .3 * Math.min(1, got / n)); if (got >= n) { clearInterval(w); hud.ready(); } }, 120);
 })();
 // accès de contrôle pour les vérifications automatiques
 window.__bray = { THREE, post, world, player, camera, renderer, scene, hud, tick, setLevel, U, power, get step() { return STEPS[step]; }, get level() { return level; }, get style() { return style; }, auto: { adapt, reset: (v, l) => { style = v; restart(l && at(l, 1)); apply(); } }, get mode() { return mode; }, set mode(m) { mode = m; }, play };

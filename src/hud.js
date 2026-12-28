@@ -1,4 +1,4 @@
-import { at } from './data.js';
+import { load } from './data.js';
 const $ = i => document.getElementById(i);
 export class Hud {
   constructor(world, player) {
@@ -26,7 +26,7 @@ export class Hud {
   }
   // seul le morceau utile du plan aérien reste en mémoire ; il est redécoupé quand on s'éloigne
   async cut(cx, cz, w) {
-    if (this.cutting) return; this.cutting = true; try { this.blob ||= await (await fetch(at('w/far.webp'))).blob(); this.dim ||= await createImageBitmap(this.blob).then(i => { const d = [i.width, i.height]; i.close(); return d; }); const [x0, z0, x1, z1] = this.w.idx.bounds, s = this.dim[0] / (x1 - x0), r = this.dim[1] / (z1 - z0), n = Math.round(w * s), m = Math.round(w * r), a = Math.round((cx - w / 2 - x0) * s), b = Math.round((cz - w / 2 - z0) * r), im = await createImageBitmap(this.blob, a, b, n, m); if (this.crop) this.crop.im.close(); this.crop = { im, x: x0 + a / s, z: z0 + b / r, w: n / s, h: m / r }; this.px = NaN; } catch { /* le plan reste uni */ } this.cutting = false;
+    if (this.cutting) return; this.cutting = true; try { this.blob ||= await load('w/far.webp'); this.dim ||= await createImageBitmap(this.blob).then(i => { const d = [i.width, i.height]; i.close(); return d; }); const [x0, z0, x1, z1] = this.w.idx.bounds, s = this.dim[0] / (x1 - x0), r = this.dim[1] / (z1 - z0), n = Math.round(w * s), m = Math.round(w * r), a = Math.round((cx - w / 2 - x0) * s), b = Math.round((cz - w / 2 - z0) * r), im = await createImageBitmap(this.blob, a, b, n, m); if (this.crop) this.crop.im.close(); this.crop = { im, x: x0 + a / s, z: z0 + b / r, w: n / s, h: m / r }; this.px = NaN; } catch { /* le plan reste uni */ } this.cutting = false;
   }
   async drawBig() { this.paintBig(); await this.cut(this.p.pos.x, this.p.pos.z, 2600); if (this.mapOpen) this.paintBig(); }
   paintBig() { const cv = $('mapcv'), b = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio); cv.width = b.width * d; cv.height = b.height * d; this.mw = 2100; this.mh = this.mw * b.height / b.width; const [x0, z0, x1, z1] = this.w.idx.bounds; this.mx = this.p.pos.x; this.mz = this.p.pos.z; this.paint(cv, this.mx, this.mz, this.mw); const g = cv.getContext('2d'), k = cv.width / this.mw; g.font = `600 ${13 * d}px "Barlow Condensed"`; g.textAlign = 'center'; for (const s of this.w.idx.spots) { const X = (s.x - this.mx) * k + cv.width / 2, Y = (s.z - this.mz) * k + cv.height / 2; g.fillStyle = '#16356f'; g.beginPath(); g.arc(X, Y, 4 * d, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 4 * d; g.strokeText(s.n, X, Y - 9 * d); g.fillText(s.n, X, Y - 9 * d); } }
