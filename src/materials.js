@@ -1,0 +1,164 @@
+import * as THREE from 'three';
+// Uniformes partagés par tous les matériaux
+export const U = {
+  tMat: { value: null }, tNor: { value: null }, rep: { value: new Float32Array(18) }, time: { value: 0 }, hole: { value: new THREE.Vector4(1e9, 0, 1e9, 1) }, holeT: { value: new THREE.Vector4(1e9, 0, 1e9, 1) },
+  shadowFar: { value: 140 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, hazeSun: { value: new THREE.Color(1.0, .9, .74) }, tLeaf: { value: null }, tImpA: { value: null }, tImpN: { value: null }, tBlade: { value: null }
+};
+const C = THREE.ShaderChunk;
+// brume atmosphérique : plus dorée vers le soleil
+C.fog_pars_vertex = '#ifdef USE_FOG\nvarying vec3 vFogW;\n#endif';
+C.fog_vertex = '#ifdef USE_FOG\nvFogW = -mvPosition.xyz * mat3( viewMatrix );\n#endif';
+C.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; varying vec3 vFogW; uniform float fogDensity; uniform vec3 uSunDir; uniform vec3 uHazeSun;\n#endif';
+C.fog_fragment = `#ifdef USE_FOG
+  float fogD = length( vFogW ); float fogF = 1.0 - exp( - fogD * fogDensity ); fogF *= fogF * .35 + .65;
+  float fogS = pow( max( dot( - vFogW / max( fogD, .001 ), uSunDir ), 0. ), 6. );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, FOGC( mix( fogColor, uHazeSun, fogS * .5 ) ), fogF );
+#endif`;
+// la brume est mélangée après la conversion d'écran : on convertit donc aussi sa couleur
+C.common += '\n#ifdef USE_FOG\n#define FOGC( c ) fogOut( c )\nvec3 fogOut( vec3 c );\n#endif\n';
+const FOGFN = '\n#ifdef USE_FOG\nvec3 fogOut( vec3 c ) {\n#ifdef TONE_MAPPING\n c = toneMapping( c );\n#endif\n return linearToOutputTexel( vec4( c, 1. ) ).rgb; }\n#endif\n';
+C.common = C.common.replace('vec3 fogOut( vec3 c );\n', '');
+// une face vue de dos garde un éclairage cohérent, quel que soit le sens d'enroulement
+const FACE = 'float faceDirection = dot( vNormal, vViewPosition ) < 0. ? - 1. : 1.;';
+C.normal_fragment_begin = C.normal_fragment_begin.replace(/float faceDirection = [^;]+;/, FACE);
+// ombre pré-calculée au-delà de la portée des ombres en temps réel
+C.lights_fragment_begin = C.lights_fragment_begin.replace('getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight );\n\t\t#ifdef BAKED_SUN\n\t\tdirectLight.color *= mix( 1., bakedSun, smoothstep( uShadowFar * .8, uShadowFar, vViewPosition.z ) );\n\t\t#endif');
+const HOOK = (sh, extra = {}) => { Object.assign(sh.uniforms, { uSunDir: U.sunDir, uHazeSun: U.hazeSun, uShadowFar: U.shadowFar, ...extra }); if (sh.fragmentShader.includes('#include <fog_pars_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('void main() {', FOGFN + 'void main() {'); };
+const std = (o, key, fn) => { const m = new THREE.MeshStandardMaterial(o); m.onBeforeCompile = sh => { HOOK(sh); fn && fn(sh); }; m.customProgramCacheKey = () => key; return m; };
+export { std };
+const PERTURB = `
+vec3 bump( vec3 N, vec2 uv, vec2 nxy, float k ) {
+  vec3 q0 = dFdx( - vViewPosition ), q1 = dFdy( - vViewPosition ); vec2 s0 = dFdx( uv ), s1 = dFdy( uv );
+  vec3 a = cross( q1, N ), b = cross( N, q0 ); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max( dot( T, T ), dot( B, B ) ); if ( d == 0. ) return N;
+  float s = inversesqrt( d ); vec2 n = ( nxy * 2. - 1. ) * k; return normalize( T * s * n.x + B * s * n.y + N * sqrt( max( 1. - dot( n, n ), .05 ) ) );
+}
+float hash2( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
+float vnoise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3. - 2. * f ); return mix( mix( hash2( i ), hash2( i + vec2( 1, 0 ) ), f.x ), mix( hash2( i + vec2( 0, 1 ) ), hash2( i + 1. ), f.x ), f.y ); }
+vec3 toLin( vec3 c ) { return pow( c, vec3( 2.2 ) ); }
+`;
+const WIRE = `if ( vLayer > 29.5 ) { float wd = length( vViewPosition ); vec2 q = vec2( vUvM.x + vUvM.y, vUvM.x - vUvM.y ) * 11.; vec2 g = abs( fract( q ) - .5 ), fw = fwidth( q ); float w = max( fw.x, fw.y );
+  float line = 1. - smoothstep( .035, .035 + w, .5 - max( g.x, g.y ) ); float post = 0.; float cover = mix( line, .16, smoothstep( .35, 1.1, w ) );
+  if ( cover < .08 + .84 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) ) ) discard; }`;
+// ---- bâtiments, routes, clôtures : une seule matière à couches
+const V_PARS = 'attribute vec4 c4; attribute vec2 uvm; varying vec2 vUvM; varying vec3 vTint; flat varying float vLayer; varying vec3 vW;\n';
+const V_MAIN = '\nvUvM = uvm / 50.; vTint = c4.rgb / 255.; vLayer = floor( c4.a + .5 );\n';
+export function worldMaterial() {
+  const m = std({ side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 1 }, 'world', sh => {
+    Object.assign(sh.uniforms, { tMat: U.tMat, tNor: U.tNor, rep: U.rep });
+    sh.vertexShader = V_PARS + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + V_MAIN + 'vW = ( modelMatrix * vec4( position, 1. ) ).xyz;');
+    sh.fragmentShader = 'precision highp sampler2DArray;\nuniform sampler2DArray tMat, tNor; uniform float rep[18]; varying vec2 vUvM; varying vec3 vTint; flat varying float vLayer; varying vec3 vW;\n' + sh.fragmentShader
+      .replace('void main() {', PERTURB + 'void main() {')
+      .replace('#include <map_fragment>', `${WIRE}
+        int L = vLayer > 17.5 ? 9 : int( vLayer ); vec2 uvL = vUvM / rep[ L ]; vec3 tint = toLin( vTint ); float dist = length( vViewPosition );
+        vec3 t0 = texture( tMat, vec3( uvL, float( L ) ) ).rgb; vec3 nr = texture( tNor, vec3( uvL, float( L ) ) ).rgb;
+        float big = vnoise( vUvM * .55 + vW.xz * .13 ) * .6 + vnoise( vUvM * 2.1 + vW.zx * .21 ) * .4;
+        vec3 alb = vLayer > 29.5 ? tint : tint * t0 / .35; float wall = L <= 4 ? 1. : 0.;
+        alb *= mix( 1., .80 + .4 * big, wall > .5 ? .55 : ( L == 10 ? .9 : .6 ) );
+        if ( wall > .5 ) { float g = vUvM.y; float streak = vnoise( vec2( vUvM.x * 3.1, g * .35 ) ); alb *= mix( vec3( 1. ), vec3( .60, .57, .50 ), smoothstep( .9 + .7 * big, 0., g ) * .55 * step( -.5, g ) ) * ( 1. - .12 * streak ); }
+        if ( L == 10 ) { alb = mix( alb, alb * vec3( .72 ), smoothstep( .62, .75, vnoise( vW.xz * .45 ) ) * .5 ); }
+        diffuseColor.rgb = clamp( alb, 0., .92 );`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vLayer > 29.5 ? .5 : clamp( nr.b * ( L == 8 ? .8 : 1.08 ), .25, 1. );')
+      .replace('#include <normal_fragment_maps>', 'if ( vLayer < 29.5 ) normal = bump( normal, uvL, nr.rg, ( L == 17 ? 1.2 : 1. ) * ( 1. - smoothstep( 40., 140., dist ) * .6 ) );')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        { float ao = 1.; if ( wall > .5 && vUvM.y > -.5 ) ao = mix( .62, 1., smoothstep( 0., 1.3, vUvM.y ) ); if ( L == 17 ) ao = .62 + .38 * smoothstep( .1, .5, t0.g ); reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao * ao; }`);
+  }); return m;
+}
+export function worldDepth() {   // ombres : le grillage laisse passer la lumière
+  const m = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); m.onBeforeCompile = sh => { sh.vertexShader = V_PARS + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + V_MAIN); sh.fragmentShader = 'flat varying float vLayer;\n' + sh.fragmentShader.replace('void main() {', 'void main() { if ( vLayer > 29.5 ) discard;'); }; m.customProgramCacheKey = () => 'worldD'; return m;
+}
+// ---- sol : photo aérienne IGN + matières détaillées de près
+export function groundMaterial(tO, tM, cx, cz, T) {
+  const m = std({ roughness: 1, metalness: 0 }, 'ground', sh => {
+    Object.assign(sh.uniforms, { tMat: U.tMat, tNor: U.tNor, rep: U.rep, tO: { value: tO }, tM: { value: tM } });
+    sh.defines = { ...sh.defines, BAKED_SUN: 1 };
+    sh.vertexShader = 'varying vec2 vT; varying vec3 vW; varying float vUp;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvT = position.xz / ${T.toFixed(1)} + .5; vW = ( modelMatrix * vec4( position, 1. ) ).xyz; vUp = normal.y;`);
+    sh.fragmentShader = 'precision highp sampler2DArray;\nuniform sampler2DArray tMat, tNor; uniform float rep[18]; uniform sampler2D tO, tM; uniform float uShadowFar; varying vec2 vT; varying vec3 vW; varying float vUp;\n' + sh.fragmentShader
+      .replace('void main() {', PERTURB + 'void main() {')
+      .replace('#include <map_fragment>', `
+        vec2 uT = clamp( vT, .0005, .9995 ); float dist = length( vViewPosition ), nr = 1. - smoothstep( 18., 120., dist );
+        vec3 ph = texture2D( tO, uT ).rgb, phB = textureLod( tO, uT, 3.2 ).rgb; vec4 mk = texture2D( tM, vec2( clamp( uT.x * .5, .001, .499 ), uT.y ) ); float bakedSun = texture2D( tM, vec2( clamp( uT.x * .5 + .5, .501, .999 ), uT.y ) ).r;
+        vec4 w = vec4( mk.rgb, max( 0., 1. - mk.r - mk.g - mk.b ) ); w = pow( w, vec4( 1.6 ) ); w /= max( dot( w, vec4( 1. ) ), .001 );
+        vec2 p = vW.xz; vec3 det = vec3( 1. ), dn = vec3( .5, .5, .95 );
+        if ( nr > .001 ) { vec2 q = mat2( .80, .60, -.60, .80 ) * p;
+          vec3 g = mix( texture( tMat, vec3( p / rep[ 12 ], 12. ) ).rgb, texture( tMat, vec3( q / ( rep[ 12 ] * 2.7 ), 12. ) ).rgb, .45 );
+          vec3 s = texture( tMat, vec3( p / rep[ 13 ], 13. ) ).rgb, h = texture( tMat, vec3( p / rep[ 11 ], 11. ) ).rgb, f = texture( tMat, vec3( p / rep[ 14 ], 14. ) ).rgb;
+          det = ( g * w.r + s * w.g + h * w.b + f * w.a ) / .35;
+          dn = texture( tNor, vec3( p / rep[ 12 ], 12. ) ).rgb * w.r + texture( tNor, vec3( p / rep[ 13 ], 13. ) ).rgb * w.g + texture( tNor, vec3( p / rep[ 11 ], 11. ) ).rgb * w.b + texture( tNor, vec3( p / rep[ 14 ], 14. ) ).rgb * w.a; }
+        vec3 base = mix( ph, mix( ph, phB, .55 ), nr ); float mac = .86 + .28 * vnoise( p * .21 );
+        base = mix( base, vec3( dot( base, vec3( .3, .59, .11 ) ) ) * vec3( .98, 1.06, .70 ), w.r * .35 );      // herbe un peu moins terne que sur la photo
+        base = base * 1.12 / ( 1. + .75 * dot( base, vec3( .3, .59, .11 ) ) ); diffuseColor.rgb = clamp( base * mix( vec3( 1. ), det * mac, nr ), 0., .9 );`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 1.;')
+      .replace('#include <normal_fragment_maps>', 'normal = bump( normal, p, dn.rg, nr * .9 );')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= .25; reflectedLight.directSpecular *= .3;');
+  }); return m;
+}
+export function horizonMaterial() {
+  return std({ side: THREE.DoubleSide, roughness: .9 }, 'hz', sh => { sh.vertexShader = 'attribute vec4 c4; varying vec3 vT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvT = c4.rgb / 255.;'); sh.fragmentShader = 'varying vec3 vT;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb = pow( vT, vec3( 2.2 ) ) * .9;'); });
+}
+export function farMaterial(tex) {
+  return std({ map: tex, roughness: 1 }, 'far', sh => { sh.vertexShader = 'varying vec3 vPw;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPw = position;'); sh.fragmentShader = 'varying vec3 vPw;\n' + sh.fragmentShader; sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = diffuseColor.rgb * 1.05 / ( 1. + .9 * dot( diffuseColor.rgb, vec3( .3, .59, .11 ) ) );\n{ vec2 o = max( vec2( 0. ), abs( vPw.xz - vec2( - 125., 2000. ) ) - vec2( 2360., 3980. ) ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .115, .125, .062 ) * ( .8 + .5 * sin( vPw.x * .004 + sin( vPw.z * .003 ) * 2. ) * sin( vPw.z * .005 ) ), smoothstep( 0., 500., max( o.x, o.y ) ) ); }').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= .2; reflectedLight.directSpecular *= .2;'); });
+}
+// ---- eau : reflets du ciel et vaguelettes
+export function waterMaterial() {
+  return std({ color: 0x2c3a2c, roughness: .07, metalness: 0, envMapIntensity: 1.15 }, 'water', sh => {
+    sh.uniforms.time = U.time; sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = ( modelMatrix * vec4( position, 1. ) ).xyz;');
+    sh.fragmentShader = 'uniform float time; varying vec3 vW;\n' + sh.fragmentShader.replace('void main() {', PERTURB + `float wh( vec2 p ) { return vnoise( p * vec2( .9, 1.3 ) + vec2( time * .35, time * .16 ) ) * .5 + vnoise( p * 2.7 + vec2( - time * .4, time * .55 ) ) * .28 + vnoise( p * 7. + vec2( time * .9, - time * .6 ) ) * .10; }
+      void main() {`)
+      .replace('#include <normal_fragment_maps>', `{ float dd = length( vViewPosition ), k = .085 / ( 1. + dd * .012 ); vec2 p = vW.xz; float e = .12, h0 = wh( p ); vec3 n = normalize( vec3( ( h0 - wh( p + vec2( e, 0. ) ) ) / e * k, 1., ( h0 - wh( p + vec2( 0., e ) ) ) / e * k ) ); normal = normalize( ( viewMatrix * vec4( n, 0. ) ).xyz ); }`)
+      .replace('#include <map_fragment>', 'diffuseColor.rgb *= .8 + .4 * vnoise( vW.xz * .02 );');
+  });
+}
+// ---- objets répétés : position, cap, largeur, hauteur et teinte par instance
+const I_PARS = 'attribute vec3 iP; attribute vec4 iA; attribute vec4 iC; attribute vec4 c4; varying vec4 vC;\n#ifdef LODCUT\nuniform vec4 hole; varying vec2 vH;\n#endif\n';
+const I_ROT = 'float ca = cos( iA.x ), sa = sin( iA.x ); mat3 iR = mat3( ca, 0., - sa, 0., 1., 0., sa, 0., ca ); if ( iA.w > 0. ) { float cp = cos( iA.w ), sp = sin( iA.w ); iR = iR * mat3( 1., 0., 0., 0., cp, - sp, 0., sp, cp ); }\n';
+const I_COL = 'vC = vec4( c4.a > 200. ? c4.rgb / 255. * iC.rgb / 255. : c4.rgb / 255., c4.a );\n';
+const I_POS = 'vec3 sc = iA.w > 0. ? vec3( iA.y, 1., iA.z ) : vec3( iA.y, iA.z, 1. ); transformed = iR * ( position * sc ) + iP;\n';
+export function objectMaterial() {
+  return std({ side: THREE.DoubleSide, roughness: .7 }, 'obj', sh => {
+    sh.vertexShader = I_PARS + sh.vertexShader.replace('#include <beginnormal_vertex>', I_ROT + 'vec3 objectNormal = iR * normal;').replace('#include <begin_vertex>', 'vec3 transformed;\n' + I_POS + I_COL);
+    objFrag(sh);
+  });
+}
+function objFrag(sh) {
+  sh.fragmentShader = 'varying vec4 vC;\n' + sh.fragmentShader.replace('void main() {', PERTURB + 'void main() {').replace('#include <map_fragment>', 'bool glass = vC.a > 100. && vC.a < 200.; diffuseColor.rgb = toLin( vC.rgb ) * ( glass ? 1. : .95 );').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = glass ? .06 : .68;')
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif ( glass ) reflectedLight.indirectSpecular *= 1.5;');
+}
+export function objectDepth() { const m = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); m.onBeforeCompile = sh => { sh.vertexShader = I_PARS + sh.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed;\n' + I_ROT + I_POS + I_COL); }; m.customProgramCacheKey = () => 'objD'; return m; }
+// version simplifiée, fusionnée par tuile, masquée autour du promeneur
+export function lodMaterial() {
+  return std({ side: THREE.DoubleSide, roughness: .7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }, 'lod', sh => {
+    sh.uniforms.hole = U.hole; sh.vertexShader = 'attribute vec4 c4; varying vec4 vC; varying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = vec4( c4.rgb / 255., c4.a ); vW = ( modelMatrix * vec4( position, 1. ) ).xyz;');
+    objFrag(sh); sh.fragmentShader = 'uniform vec4 hole; varying vec3 vW;\n' + sh.fragmentShader.replace('bool glass', 'if ( distance( vW.xz, hole.xz ) < hole.w ) discard;\nbool glass');
+  });
+}
+// ---- arbres
+const SWAY = 'float sw = position.y * position.y; vec2 wind = vec2( sin( time * 1.1 + iP.x * .3 + position.x * 2. ), cos( time * .9 + iP.z * .3 + position.z * 2. ) ) * .012 * sw * iA.z + vec2( sin( time * 3.1 + position.y * 40. + iP.x ), cos( time * 2.7 + position.x * 30. ) ) * .012 * ( c2.x > 100. ? 1. : 0. );\n';
+const T_PARS = 'attribute vec3 iP; attribute vec4 iA; attribute vec4 iC; attribute vec2 c2; attribute vec2 uvl; varying vec2 vL; varying vec4 vC; uniform float time;\n';
+const T_POS = 'float ca = cos( iA.x ), sa = sin( iA.x ); mat3 iR = mat3( ca, 0., - sa, 0., 1., 0., sa, 0., ca );\n';
+export function treeMaterial() {
+  return std({ side: THREE.DoubleSide, roughness: .85, alphaTest: .4, alphaToCoverage: true }, 'tree', sh => {
+    Object.assign(sh.uniforms, { tLeaf: U.tLeaf, time: U.time, tMat: U.tMat, tNor: U.tNor });
+    sh.vertexShader = T_PARS + sh.vertexShader.replace('#include <beginnormal_vertex>', T_POS + 'vec3 objectNormal = iR * normalize( normal / vec3( iA.y, iA.z, iA.y ) * iA.y );').replace('#include <begin_vertex>', SWAY + 'vec3 transformed = iR * ( position * iA.yzy ) + iP; transformed.xz += wind; vL = uvl; vC = vec4( iC.rgb / 255. * 1.35, c2.y / 255. * ( c2.x > 100. ? 1. : - 1. ) );');
+    sh.fragmentShader = 'precision highp sampler2DArray;\nuniform sampler2D tLeaf; uniform sampler2DArray tMat; varying vec2 vL; varying vec4 vC;\n' + sh.fragmentShader.replace('#include <map_fragment>', `float ao = abs( vC.a ); if ( vC.a > 0. ) { vec4 t = texture2D( tLeaf, vL ); float mip = textureQueryLodX( vL ); diffuseColor = vec4( t.rgb * vC.rgb, t.a * ( 1. + mip * .28 ) ); } else { diffuseColor = vec4( vec3( .20, .165, .125 ) * texture( tMat, vec3( vL * vec2( 1., .5 ), 2. ) ).rgb / .35, 1. ); }`)
+      .replace('void main() {', 'float textureQueryLodX( vec2 u ) { vec2 d = fwidth( u ) * vec2( 2048., 512. ); return max( 0., log2( max( d.x, d.y ) ) ); }\nvoid main() {')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.indirectDiffuse *= ao * ao; reflectedLight.indirectSpecular *= ao * .3; reflectedLight.directDiffuse *= .35 + .65 * ao; if ( vC.a > 0. ) reflectedLight.directDiffuse += diffuseColor.rgb * vec3( 1.1, 1.25, .5 ) * .16 * ao;`);
+  });
+}
+export function treeDepth() { const m = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); m.onBeforeCompile = sh => { Object.assign(sh.uniforms, { tLeaf: U.tLeaf, time: U.time }); sh.vertexShader = T_PARS + sh.vertexShader.replace('#include <begin_vertex>', T_POS + SWAY + 'vec3 transformed = iR * ( position * iA.yzy ) + iP; transformed.xz += wind; vL = uvl; vC = vec4( c2.x );'); sh.fragmentShader = 'uniform sampler2D tLeaf; varying vec2 vL; varying vec4 vC;\n' + sh.fragmentShader.replace('void main() {', 'void main() { if ( vC.x > 100. && texture2D( tLeaf, vL ).a < .4 ) discard;'); }; m.customProgramCacheKey = () => 'treeD'; return m; }
+// silhouettes photographiées au démarrage, pour les arbres lointains
+export function impostorMaterial() {
+  return std({ roughness: 1, alphaTest: .42, alphaToCoverage: true, side: THREE.DoubleSide }, 'imp', sh => {
+    Object.assign(sh.uniforms, { tA: U.tImpA, tN: U.tImpN, hole: U.holeT }); sh.defines = { ...sh.defines };
+    sh.vertexShader = 'attribute vec3 iP; attribute vec4 iA; attribute vec4 iC; varying vec2 vL; varying vec3 vTi; varying vec3 vR; uniform vec4 hole;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', 'vec3 wp = ( modelMatrix * vec4( iP, 1. ) ).xyz; vec2 dv = cameraPosition.xz - wp.xz; float dl = max( length( dv ), .01 ); dv /= dl; vR = vec3( dv.y, 0., - dv.x ); vec3 objectNormal = vec3( dv.x, 0., dv.y );')
+      .replace('#include <begin_vertex>', 'vec3 transformed = iP + vR * position.x * 1.25 * iA.y + vec3( 0., position.y * iA.z * 1.08, 0. ); if ( distance( wp.xz, hole.xz ) < hole.w ) transformed = vec3( 0., - 1e4, 0. ); vL = vec2( ( iA.w + ( position.x * ( fract( iA.x * 7. ) > .5 ? 1. : - 1. ) * .5 + .5 ) ) / 5., position.y ); vTi = iC.rgb / 255. * 1.35;');
+    sh.fragmentShader = 'uniform sampler2D tA, tN; varying vec2 vL; varying vec3 vTi; varying vec3 vR;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'vec4 t = texture2D( tA, vL ); diffuseColor = vec4( t.rgb / max( t.a, .05 ) * vTi, t.a * 1.35 ); vec4 tn = texture2D( tN, vL );')
+      .replace('#include <normal_fragment_maps>', '{ vec3 n = tn.xyz / max( t.a, .05 ) * 2. - 1.; vec3 R = normalize( ( viewMatrix * vec4( vR, 0. ) ).xyz ), Up = normalize( ( viewMatrix * vec4( 0., 1., 0., 0. ) ).xyz ); normal = normalize( R * n.x + Up * n.y + normalize( vNormal ) * max( n.z, .1 ) ); }')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nfloat ao = mix( .5, 1., vL.y ); reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= .1; reflectedLight.indirectDiffuse *= .8; reflectedLight.directDiffuse *= .66; reflectedLight.directDiffuse += diffuseColor.rgb * vec3( 1.1, 1.25, .5 ) * .08;');
+  });
+}
+export function captureMaterial(normals) {
+  return new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { tLeaf: U.tLeaf }, vertexShader: 'attribute vec2 c2, uvl; varying vec2 vL; varying vec2 vC; varying vec3 vN; void main() { vL = uvl; vC = c2; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }',
+    fragmentShader: `uniform sampler2D tLeaf; varying vec2 vL, vC; varying vec3 vN; void main() { vec3 c = vec3( .20, .165, .125 ); if ( vC.x > 100. ) { vec4 t = texture2D( tLeaf, vL ); if ( t.a < .4 ) discard; c = t.rgb; } vec3 n = normalize( vN ); gl_FragColor = vec4( ${normals ? 'n * .5 + .5' : 'c * ( .4 + .6 * vC.y / 255. )'}, 1. ); }` });
+}

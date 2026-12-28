@@ -64,7 +64,7 @@ def tree(kind, seed, cards, ratio):
         I.extend([n, n+1, n+2, n, n+2, n+3]); n += 4
     return dict(p=np.array(P, np.float32), n=np.c_[np.round(np.array(N)*127), np.zeros(n)].astype(np.int8), u=np.array(U, np.float32), c=np.array(C, np.uint8), i=np.array(I, np.uint16))
 if __name__ == '__main__':
-    A = np.concatenate([cluster(1, 1500, 17, .55, (38, 54, 20), (112, 136, 58)), cluster(2, 1300, 15, .62, (44, 60, 24), (132, 150, 70)), cluster(3, 1500, 13, .7, (48, 64, 32), (134, 150, 92)), cluster(4, 3200, 20, .07, (22, 40, 26), (70, 96, 62), needle=True)], 1)
+    A = np.concatenate([cluster(1, 1500, 17, .55, (34, 46, 20), (88, 104, 50)), cluster(2, 1300, 15, .62, (40, 52, 24), (102, 116, 58)), cluster(3, 1500, 13, .7, (46, 58, 32), (112, 124, 78)), cluster(4, 3200, 20, .07, (22, 40, 26), (70, 96, 62), needle=True)], 1)
     Image.fromarray(np.uint8(np.clip(A, 0, 255))).save(f'{OUT}/leaf.webp', quality=86, method=5, exact=True); Image.fromarray(np.uint8(np.clip(A[..., :3]*A[..., 3:]/255+(1-A[..., 3:]/255)*150, 0, 255))).save(f'{WORK}/leaf.png')
     out = {}
     for k, cards, ratio in ((0, 520, 3.4), (1, 380, 3.0), (2, 420, 7.0), (3, 150, 2.3), (4, 360, 4.0)):

@@ -1,0 +1,43 @@
+import * as THREE from 'three';
+const R = .28, EYE = 1.66;
+// Promeneur : clavier (position physique des touches), souris, écran tactile, collisions.
+export class Player {
+  constructor(world, camera, dom) {
+    this.w = world; this.cam = camera; this.dom = dom; this.pos = new THREE.Vector3(); this.v = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.keys = new Set(); this.ground = true; this.ghost = false; this.active = false; this.stick = [0, 0]; this.bob = 0; this.eye = 0; this.sens = 1; this.touchRun = false;
+    addEventListener('keydown', e => { if (e.repeat && e.code !== 'Space') return; this.keys.add(e.code); if (this.active && ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (this.active && e.code === 'KeyF') { this.ghost = !this.ghost; this.onGhost && this.onGhost(this.ghost); } });
+    addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.keys.clear());
+    addEventListener('mousemove', e => { if (document.pointerLockElement === dom || this.drag) this.look(e.movementX, e.movementY); });
+    dom.addEventListener('mousedown', () => { this.drag = this.active && document.pointerLockElement !== dom; }); addEventListener('mouseup', () => { this.drag = false; }); this.touch();
+  }
+  look(dx, dy) { if (!this.active || Math.abs(dx) > 400) return; const k = .0021 * this.sens; this.yaw -= dx * k; this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - dy * k)); }
+  touch() {
+    let look = null, move = null, o = [0, 0]; const el = this.dom, st = document.getElementById('stick'), kn = document.getElementById('knob');
+    el.addEventListener('touchstart', e => { if (!this.active) return; e.preventDefault(); for (const t of e.changedTouches) { if (t.clientX < innerWidth * .45 && !move) { move = t.identifier; o = [t.clientX, t.clientY]; st.style.display = 'block'; st.style.left = o[0] - 56 + 'px'; st.style.top = o[1] - 56 + 'px'; kn.style.transform = ''; } else if (!look) look = [t.identifier, t.clientX, t.clientY]; } }, { passive: false });
+    el.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) { if (t.identifier === move) { const dx = t.clientX - o[0], dy = t.clientY - o[1], l = Math.max(1, Math.hypot(dx, dy) / 46); this.stick = [dx / l / 46, dy / l / 46]; this.touchRun = l > 1.35; kn.style.transform = `translate(${dx / l}px,${dy / l}px)`; } else if (look && t.identifier === look[0]) { this.look((t.clientX - look[1]) * 1.9, (t.clientY - look[2]) * 1.9); look = [look[0], t.clientX, t.clientY]; } } }, { passive: false });
+    const end = e => { for (const t of e.changedTouches) { if (t.identifier === move) { move = null; this.stick = [0, 0]; this.touchRun = false; st.style.display = 'none'; } if (look && t.identifier === look[0]) look = null; } }; el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+  }
+  place(x, z, yaw) { this.pos.set(x, 0, z); this.v.set(0, 0, 0); if (yaw !== undefined) { this.yaw = yaw; this.pitch = 0; } this.settle = true; }
+  floor(x, z, y) { const h = this.w.height(x, z); if (h === null) return null; const wl = this.w.water(x, z), d = this.w.deck(x, z, y); let f = h; if (wl !== null && h < wl - 1.2) f = wl - 1.2; if (d !== null && d > f) f = d; return f; }
+  jump() { if (this.ground) { this.v.y = 4.6; this.ground = false; } }
+  step(dt) {
+    if (this.settle) { const f = this.floor(this.pos.x, this.pos.z, 1e4); if (f === null) return; this.pos.y = f; this.settle = false; this.eye = 0; if (!this.ghost) this.unstick(); }
+    const k = this.keys, on = c => k.has(c) ? 1 : 0; let mx = 0, mz = 0; if (this.active) { mx = on('KeyD') + on('ArrowRight') - on('KeyA') - on('ArrowLeft') + this.stick[0]; mz = on('KeyS') + on('ArrowDown') - on('KeyW') - on('ArrowUp') + this.stick[1]; if (on('Space')) this.jump(); }
+    const l = Math.hypot(mx, mz), sp = (on('ShiftLeft') || on('ShiftRight') || this.touchRun ? 7.4 : 3.1) * (this.ghost ? 1.8 : 1) * Math.min(1, l), c = Math.cos(this.yaw), s = Math.sin(this.yaw), tx = l ? (mx * c + mz * s) / l * sp : 0, tz = l ? (mz * c - mx * s) / l * sp : 0, a = 1 - Math.exp(-dt * (this.ground ? 12 : 3));
+    this.v.x += (tx - this.v.x) * a; this.v.z += (tz - this.v.z) * a; this.v.y -= 12.5 * dt; let left = Math.hypot(this.v.x, this.v.z) * dt; const n = Math.max(1, Math.ceil(left / .12)); const ox = this.pos.x, oz = this.pos.z;
+    for (let i = 0; i < n; i++) {
+      const px = this.pos.x, pz = this.pos.z; this.pos.x += this.v.x * dt / n; this.pos.z += this.v.z * dt / n; if (!this.ghost) this.collide();
+      const f = this.floor(this.pos.x, this.pos.z, this.pos.y); if (f === null || (!this.ghost && this.ground && f - this.pos.y > .75)) { this.pos.x = px; this.pos.z = pz; if (f === null) this.edge && this.edge(); break; }
+    }
+    this.pos.y += this.v.y * dt; const f = this.floor(this.pos.x, this.pos.z, this.pos.y); if (f !== null) { if (this.pos.y <= f || (this.ground && this.v.y <= 0 && this.pos.y - f < .45)) { this.eye += this.pos.y - f; this.pos.y = f; this.v.y = 0; this.ground = true; } else this.ground = false; }
+    this.eye *= Math.exp(-dt * 11); this.eye = Math.max(-.6, Math.min(.6, this.eye)); const moved = Math.hypot(this.pos.x - ox, this.pos.z - oz); this.speed = moved / Math.max(dt, 1e-4); if (this.ground) this.bob += moved * 1.55; const amp = Math.min(1, this.speed / 3) * .018;
+    this.cam.position.set(this.pos.x + Math.cos(this.bob) * amp * .5 * c, this.pos.y + EYE + this.eye + Math.abs(Math.sin(this.bob)) * amp * 2 - amp, this.pos.z - Math.cos(this.bob) * amp * .5 * s); this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+  }
+  collide() {
+    for (let it = 0; it < 3; it++) { let hit = false; this.w.obstacles(this.pos.x, this.pos.z, (g, q, cx, cz) => {
+      if (g[q + 5] / 100 < this.pos.y + .32 || g[q + 4] / 100 > this.pos.y + 1.75) return; const ax = g[q] / 100 + cx, az = g[q + 1] / 100 + cz, dx = g[q + 2] / 100 + cx - ax, dz = g[q + 3] / 100 + cz - az, L = dx * dx + dz * dz || 1e-6, t = Math.max(0, Math.min(1, ((this.pos.x - ax) * dx + (this.pos.z - az) * dz) / L)), ex = this.pos.x - ax - dx * t, ez = this.pos.z - az - dz * t, D = Math.hypot(ex, ez);
+      if (D < R && D > 1e-5) { this.pos.x += ex / D * (R - D); this.pos.z += ez / D * (R - D); hit = true; } }); if (!hit) break; }
+  }
+  // après une téléportation : cherche l'endroit dégagé le plus proche
+  free(x, z) { let m = 9; this.w.obstacles(x, z, (g, q, cx, cz) => { const ax = g[q] / 100 + cx, az = g[q + 1] / 100 + cz, dx = g[q + 2] / 100 + cx - ax, dz = g[q + 3] / 100 + cz - az, L = dx * dx + dz * dz || 1e-6, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L)); m = Math.min(m, Math.hypot(x - ax - dx * t, z - az - dz * t)); }); return m > .5; }
+  unstick() { for (let r = 0; r < 12; r += .5) for (let a = 0; a < 6.28; a += .5) { const x = this.pos.x + Math.cos(a) * r, z = this.pos.z + Math.sin(a) * r; if (this.free(x, z)) { this.pos.x = x; this.pos.z = z; const f = this.floor(x, z, 1e4); if (f !== null) this.pos.y = f; return; } } }
+}

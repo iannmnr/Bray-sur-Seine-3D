@@ -23,7 +23,8 @@ def one(key):
     if m.any() and not m.all():
         d, idx = ndi.distance_transform_edt(m, return_indices=True); f = a[tuple(idx)]; f2 = np.stack([ndi.gaussian_filter(f[..., k], 6) for k in range(3)], -1); a = np.where(m[..., None], f2, a)
     elif m.all(): a[:] = (120, 122, 96)
-    L = ndi.gaussian_filter(lum(a), 1.5); a *= (1+.75*np.exp(-(L/62)**2))[..., None]      # ombres portées adoucies
+    L = ndi.gaussian_filter(lum(a), 1.5); k = np.exp(-(L/62)**2)[..., None]; a *= 1+.75*k      # ombres portées adoucies, sans leur dominante bleue
+    g_ = lum(a)[..., None]; warm = g_*np.array([1.04, 1.01, .86], np.float32); cold = np.clip((a[..., 2:3]-a[..., 1:2]+4)/14, 0, 1); a = a*(1-np.maximum(k*.75, cold*.9))+warm*np.maximum(k*.75, cold*.9)
     e = M*S; o = Image.fromarray(np.uint8(np.clip(a[e:-e, e:-e], 0, 255))); o.resize((1024, 1024), Image.LANCZOS).save(f'{OUT}/{ti}_{tj}.webp', quality=80, method=4)
     # matières à 1 m
     k = 256; X = x0+M+(np.arange(k)+.5)*T/k; Y = y1-M-(np.arange(k)+.5)*T/k; XX, YY = np.meshgrid(X, Y)

@@ -2,14 +2,98 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bray-sur-Seine 3D</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Bray-sur-Seine en 3D, à pied</title>
+<meta name="description" content="Promenade à la première personne dans Bray-sur-Seine et Mousseaux-lès-Bray (77480), reconstruits en 3D à partir des relevés de l'IGN.">
+<meta name="theme-color" content="#16356f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='1' y='7' width='30' height='18' rx='3' fill='%23fff' stroke='%23c8102e' stroke-width='3'/><path d='M11 12h5a3 3 0 0 1 0 5h-5zm0 5h6a3 3 0 0 1 0 5h-6z' fill='none' stroke='%23111' stroke-width='2.4' transform='translate(2 -1)'/></svg>">
+<link rel="preload" href="fonts/b700.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-html,body{margin:0;height:100%}
-body{display:grid;place-items:center;background:#2c3a40;color:#f3efe6;font:18px/1.5 Georgia,serif;text-align:center}
-h1{font-weight:400;font-size:clamp(30px,6vw,64px);margin:0 0 .3em}
-p{margin:0 1.5em;opacity:.85}
+@font-face{font-family:"Barlow Condensed";font-weight:500;src:url(fonts/b500.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Barlow Condensed";font-weight:600;src:url(fonts/b600.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Barlow Condensed";font-weight:700;src:url(fonts/b700.woff2) format("woff2");font-display:swap}
+:root{--bleu:#16356f;--vert:#2f6b45;--rouge:#c8102e;--email:#f7f5ec;--nuit:#0e1728;--t:260ms cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#8fa6bd;color:var(--email);font:500 19px/1.4 "Barlow Condensed","Arial Narrow",sans-serif;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid #ffd34d;outline-offset:3px}
+/* panneau d'entrée d'agglomération */
+.panneau{display:inline-block;background:#fff;color:#111;border:.13em solid var(--rouge);border-radius:.16em;box-shadow:0 0 0 .05em #fff,0 .2em .9em rgba(8,14,28,.35);font-weight:700;letter-spacing:.015em;text-transform:uppercase;line-height:1;padding:.2em .42em .24em;white-space:nowrap}
+#intro,#menu{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:max(28px,env(safe-area-inset-top)) max(6vw,24px) max(5vh,28px);background:linear-gradient(to top,rgba(10,17,32,.88) 0,rgba(10,17,32,.55) 38%,rgba(10,17,32,0) 72%);transition:opacity var(--t),visibility var(--t)}
+#intro .panneau{font-size:clamp(38px,8.4vw,112px);transform-origin:0 100%}
+#intro .sous{font-size:clamp(20px,2.5vw,32px);margin-top:.55em;max-width:32em;text-wrap:balance}
+.ligne{display:flex;flex-wrap:wrap;align-items:center;gap:18px 28px;margin-top:26px}
+.go{background:var(--bleu);border:3px solid var(--email);outline-offset:3px;border-radius:6px;padding:.42em 1.1em .5em;font-weight:700;font-size:25px;color:#fff;box-shadow:0 0 0 4px var(--vert);transition:transform 140ms ease-out,background var(--t),opacity var(--t)}
+.go:hover{background:#1d4490}.go:active{transform:scale(.97)}.go:disabled{opacity:.45;cursor:progress}
+#load{min-width:210px;font-variant-numeric:tabular-nums}
+.rail{height:4px;background:rgba(255,255,255,.25);border-radius:2px;overflow:hidden;margin-top:6px}#bar{height:100%;background:var(--email);transform:scaleX(0);transform-origin:0 0;transition:transform 300ms ease-out}
+.ready #load{display:none}
+.touches{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:18px;opacity:.95}
+.touches b{font-weight:600;background:rgba(247,245,236,.14);border:1px solid rgba(247,245,236,.4);border-radius:4px;padding:.02em .4em .08em;margin-right:.3em}
+.note{margin-top:24px;font-size:16px;line-height:1.42;max-width:66em;opacity:.86}
+a{color:inherit;text-underline-offset:3px}
+.walking #intro{opacity:0;visibility:hidden}
+#menu{opacity:0;visibility:hidden;justify-content:center;background:rgba(10,17,32,.72);overflow:auto}
+.menu #menu{opacity:1;visibility:visible}
+#menu .panneau{font-size:44px;align-self:flex-start}
+#menu h2{font-size:21px;font-weight:600;margin:24px 0 10px}
+#spots{display:flex;flex-wrap:wrap;gap:9px;max-width:900px}
+#spots button{background:var(--bleu);border:2px solid var(--email);border-radius:4px;padding:.25em .75em .32em;font-weight:600;transition:background var(--t),transform 140ms ease-out}
+#spots button:hover{background:#23509f}#spots button:active{transform:scale(.97)}
+.reg{display:flex;flex-wrap:wrap;gap:14px 34px;align-items:center}
+.reg select{background:var(--nuit);border:2px solid rgba(247,245,236,.6);border-radius:4px;padding:.2em .5em;margin-left:.5em}
+.reg input{vertical-align:middle;margin-left:.6em;accent-color:var(--email);width:150px}
+/* plaque de rue émaillée */
+.hud{position:fixed;opacity:0;visibility:hidden;transition:opacity var(--t),visibility var(--t)}
+.walking:not(.menu) .hud{opacity:1;visibility:visible}
+#plaque{left:max(22px,env(safe-area-inset-left));bottom:max(24px,env(safe-area-inset-bottom));max-width:min(70vw,460px);background:var(--bleu);color:#fff;border:3px solid #fff;outline:5px solid var(--vert);border-radius:3px;padding:.3em .8em .42em;text-align:center;font-weight:600;font-size:clamp(20px,2.2vw,28px);line-height:1.08;box-shadow:0 6px 22px rgba(6,12,26,.4)}
+.walking:not(.menu) #plaque:not(.on){opacity:0;visibility:hidden}
+#mini{right:max(18px,env(safe-area-inset-right));top:max(18px,env(safe-area-inset-top));width:168px;height:168px;border:4px solid #fff;border-radius:6px;box-shadow:0 5px 20px rgba(6,12,26,.38);cursor:pointer;background:#3c4733}
+#ville{right:max(18px,env(safe-area-inset-right));top:calc(max(18px,env(safe-area-inset-top)) + 178px);width:168px;text-align:center}#ville .panneau{font-size:16px;white-space:normal;line-height:1.05}
+#toast{position:fixed;left:50%;top:9vh;transform:translate(-50%,-8px);background:rgba(10,17,32,.8);border-radius:5px;padding:.35em 1em .45em;font-size:21px;opacity:0;transition:opacity var(--t),transform var(--t);pointer-events:none;text-align:center;max-width:90vw}#toast.on{opacity:1;transform:translate(-50%,0)}
+#dot{left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:rgba(255,255,255,.75);box-shadow:0 0 3px rgba(0,0,0,.6);pointer-events:none}
+.tactile{display:none}
+#stick{position:fixed;display:none;width:112px;height:112px;border-radius:50%;border:3px solid rgba(255,255,255,.55);background:rgba(10,17,32,.2);pointer-events:none}#knob{position:absolute;left:31px;top:31px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.75)}
+#jump,#pause{background:rgba(10,17,32,.5);border:2px solid rgba(255,255,255,.7);border-radius:8px;font-weight:600}
+#jump{right:26px;bottom:34px;width:84px;height:84px;border-radius:50%}#pause{left:18px;top:18px;padding:.3em .8em .4em}
+#bigmap{position:fixed;inset:0;background:rgba(10,17,32,.82);display:none;padding:22px;flex-direction:column;gap:12px}.map #bigmap{display:flex}
+#mapcv{flex:1;min-height:0;width:100%;border:4px solid #fff;border-radius:6px;cursor:crosshair}
+#bigmap div{display:flex;justify-content:space-between;align-items:center;gap:20px}#closemap{background:none;border:2px solid var(--email);border-radius:4px;padding:.15em .8em .25em}
+@media (pointer:coarse){.tactile{display:block}.clavier{display:none!important}#mini{width:112px;height:112px}#ville{display:none}#plaque{bottom:auto;top:18px;left:50%;transform:translateX(-50%);max-width:44vw;font-size:18px}#dot{display:none}}
+@media (max-height:560px){#intro .sous{font-size:18px}.note{font-size:14px;margin-top:12px}.ligne{margin-top:14px}#menu{justify-content:flex-start}}
+@media (prefers-reduced-motion:reduce){*{transition-duration:1ms!important}}
 </style>
 </head>
-<body><main><h1>Bray-sur-Seine 3D</h1><p>La visite à pied de Bray-sur-Seine et Mousseaux-lès-Bray est en construction.</p></main></body>
+<body>
+<canvas id="view" aria-label="Vue 3D de Bray-sur-Seine"></canvas>
+<main id="intro">
+  <div><h1 class="panneau">Bray-sur-Seine</h1></div>
+  <p class="sous">Promène-toi à pied dans Bray, Mousseaux-lès-Bray et leurs abords, reconstruits en 3D à partir des relevés de l'IGN.</p>
+  <div class="ligne">
+    <button class="go" id="play" disabled>Entrer dans la ville</button>
+    <div id="load" role="status">Chargement <span id="pct">0 %</span><div class="rail"><div id="bar"></div></div></div>
+    <div class="touches clavier"><span><b>Z Q S D</b>marcher</span><span><b>Souris</b>regarder</span><span><b>Maj</b>courir</span><span><b>Espace</b>sauter</span><span><b>M</b>plan</span><span><b>Échap</b>menu</span></div>
+  </div>
+  <p class="note">Emplacement, hauteur et toit des bâtiments, rues, relief et arbres viennent de données réelles. Les façades (couleurs, fenêtres, portes) sont inventées. Données : IGN (BD TOPO, BD ORTHO, RGE ALTI, cadastre), Licence Ouverte 2.0 ; © les contributeurs d'<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, ODbL ; textures Poly Haven, CC0.</p>
+</main>
+<section id="menu" aria-label="Menu">
+  <div class="panneau">Pause</div>
+  <div class="ligne"><button class="go" id="resume">Reprendre la balade</button></div>
+  <h2>Aller directement à</h2><div id="spots"></div>
+  <h2>Réglages</h2>
+  <div class="reg"><label>Qualité<select id="q"><option value="auto">Automatique</option><option value="low">Légère</option><option value="medium">Normale</option><option value="high">Élevée</option></select></label><label class="clavier">Sensibilité de la souris<input id="sens" type="range" min=".3" max="2.5" step=".1" value="1"></label></div>
+  <div class="touches clavier" style="margin-top:22px"><span><b>Z Q S D</b>ou flèches</span><span><b>Maj</b>courir</span><span><b>Espace</b>sauter</span><span><b>M</b>plan</span><span><b>F</b>traverser les murs</span></div>
+</section>
+<canvas id="mini" class="hud" title="Ouvrir le plan"></canvas>
+<div id="ville" class="hud"><span class="panneau" id="town"></span></div>
+<div id="plaque" class="hud"><span id="street"></span></div>
+<div id="dot" class="hud"></div>
+<div class="tactile"><button id="pause" class="hud">Menu</button><button id="jump" class="hud">Sauter</button></div>
+<div id="stick"><div id="knob"></div></div>
+<div id="bigmap"><div><span>Clique sur le plan pour t'y rendre.</span><button id="closemap">Fermer</button></div><canvas id="mapcv"></canvas></div>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
 </html>
