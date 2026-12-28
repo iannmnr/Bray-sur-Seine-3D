@@ -24,7 +24,7 @@ export class Hud {
   // au clavier la réponse est immédiate, sans animation ; à la souris ou au doigt, elle est animée
   now(key) { if (!key) return; body.classList.add('net'); requestAnimationFrame(() => requestAnimationFrame(() => body.classList.remove('net'))); }
   spots() { for (const s of this.w.idx.spots) { const b = document.createElement('button'); b.textContent = s.n; b.className = 'btn'; b.onclick = () => this.go(s.x, s.z, s); $('spots').append(b); } }
-  go(x, z, s) { this.p.place(x, z, s ? -s.a * Math.PI / 180 : undefined); this.onTeleport(s ? s.n : this.street(x, z)); }
+  go(x, z, s) { this.p.place(x, z, s ? -s.a * Math.PI / 180 : undefined); this.sign(''); this.ln = ''; this.seen = null; this.onTeleport(s ? s.n : this.street(x, z)); }
   progress(v) { const n = Math.round(v * 100); $('bar').style.transform = `scaleX(${v})`; $('pct').textContent = n + ' %'; $('prog').setAttribute('aria-valuenow', n); }
   ready() { body.classList.add('ready'); $('play').disabled = false; $('play').focus({ preventScroll: true }); }
   fail(e) { body.classList.add('echec'); $('load').textContent = 'Le chargement a échoué (' + e.message + '). Vérifie ta connexion, puis réessaie. '; const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Réessayer'; b.onclick = () => location.reload(); $('load').append(b); }
