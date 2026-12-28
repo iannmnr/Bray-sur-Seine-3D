@@ -153,7 +153,8 @@ export class World {
   }
   dist(i, j, p) { const T = this.T, dx = Math.max(i * T - p.x, 0, p.x - (i + 1) * T), dz = Math.max(j * T + p.z, 0, -p.z - (j + 1) * T); return Math.hypot(dx, dz); }
   // tout est en place dans les 400 m : on peut juger la fluidité
-  get settled() { for (const k of this.wanted) { const t = this.tiles.get(k); if (t && t.ready) continue; const [i, j] = k.split('_').map(Number); if (this.dist(i, j, this.poolAt) < 400) return false; } return true; }
+  get settled() { return this.around(this.poolAt, 400); }
+  around(p, r) { for (const k of this.wanted) { const t = this.tiles.get(k); if (t && t.ready) continue; const [i, j] = k.split('_').map(Number); if (this.dist(i, j, p) < r) return false; } return true; }
   get pending() { let n = this.busy + this.done.length + (this.sow ? 1 : 0); for (const k of this.wanted) if (!this.tiles.has(k)) n++; return n; }
   async load(k) {
     this.busy++; const [i, j] = k.split('_').map(Number), t = { ready: false, i, j }; this.tiles.set(k, t);

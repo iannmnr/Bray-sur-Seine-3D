@@ -1,37 +1,61 @@
-import { load } from './data.js';
-const $ = i => document.getElementById(i);
+import { Carte, Plan } from './plan.js';
+const $ = i => document.getElementById(i), body = document.body, VIEW = 230;      // VIEW : mètres montrés par le petit plan
+const read = k => { try { return localStorage.getItem(k); } catch { return null; } }, keep = (k, v) => { try { localStorage.setItem(k, v); } catch { /* navigation privée */ } };
 export class Hud {
   constructor(world, player) {
-    this.w = world; this.p = player; this.t = 0; this.zoom = 1.1; 
-    $('play').onclick = () => this.onPlay(); $('resume').onclick = () => this.onPlay(); $('pause').onclick = () => this.onPause(); $('jump').addEventListener('touchstart', e => { e.preventDefault(); player.jump(); }, { passive: false }); document.querySelectorAll('.modes input').forEach(e => { e.onchange = () => this.onMode(e.value); }); $('sens').oninput = e => { player.sens = +e.target.value; };
+    this.w = world; this.p = player; this.t = 0; this.carte = new Carte(world);
+    $('play').onclick = () => this.onPlay(); $('resume').onclick = () => this.onPlay(); $('pause').onclick = () => this.onPause();
+    $('jump').addEventListener('pointerdown', e => { e.preventDefault(); player.jump(); });
+    document.querySelectorAll('.modes input').forEach(e => { e.onchange = () => this.onMode(e.value); });
+    const s = $('sens'), v = +read('bray.sens'); if (v) s.value = v; const sens = () => { player.sens = +s.value; s.style.setProperty('--v', (s.value - s.min) / (s.max - s.min)); }; sens(); s.oninput = () => { sens(); keep('bray.sens', s.value); };
     player.onGhost = g => this.toast(g ? 'Passe-muraille activé (F pour revenir)' : 'Passe-muraille désactivé'); player.edge = () => this.toast('Fin de la zone reconstituée');
-    this.big = $('bigmap'); addEventListener('keydown', e => { if (e.code === 'KeyM' && (player.active || this.mapOpen)) this.toggleMap(); if (e.code === 'Escape' && this.mapOpen) this.toggleMap(); }); $('mini').onclick = () => this.toggleMap(); $('closemap').onclick = () => this.toggleMap(); $('mapcv').onclick = e => { const r = e.target.getBoundingClientRect(), x = this.mx + ((e.clientX - r.left) / r.width - .5) * this.mw, z = this.mz + ((e.clientY - r.top) / r.height - .5) * this.mh; player.place(x, z); this.toggleMap(); };
+    const plan = this.plan = new Plan(this.carte, $('mapcv'), player); plan.onPick = (x, z, spot) => this.pick(x, z, spot); plan.onHover = (x, z, spot) => this.hover(x, z, spot);
+    $('mini').onclick = () => this.toggleMap(); $('closemap').onclick = () => this.toggleMap(); $('here').onclick = () => plan.home();
+    addEventListener('keydown', e => {
+      if (e.code === 'KeyM' && !e.repeat && (player.active || this.mapOpen)) return this.toggleMap(true); if (!this.mapOpen) return;
+      if (e.code === 'Escape') { e.stopImmediatePropagation(); return this.toggleMap(true); }      // sinon Échap fermerait le plan et ouvrirait la pause d'un même geste
+      const a = { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.12], ArrowDown: [0, .12] }[e.code]; if (a) { e.preventDefault(); plan.pan(...a); } else if (e.key === '+' || e.key === '=') plan.zoom(-.35, undefined, undefined, true); else if (e.key === '-') plan.zoom(.35, undefined, undefined, true);
+    });
+    addEventListener('resize', () => { this.mc = null; this.ms = 0; if (this.mapOpen) plan.size(); });
+    // le contour de focus n'apparaît qu'à la navigation au clavier, pas quand le site place lui-même le focus
+    addEventListener('keydown', e => { if (e.code === 'Tab' || e.code.startsWith('Arrow')) body.classList.add('clav'); }, true); addEventListener('pointerdown', () => body.classList.remove('clav'), true);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && this.tl) this.arm(); });
   }
-  spots() { for (const s of this.w.idx.spots) { const b = document.createElement('button'); b.textContent = s.n; b.onclick = () => { this.p.place(s.x, s.z, -s.a * Math.PI / 180); this.onTeleport(); }; $('spots').append(b); } }
-  progress(v) { $('bar').style.transform = `scaleX(${v})`; $('pct').textContent = Math.round(v * 100) + ' %'; }
-  ready() { document.body.classList.add('ready'); $('play').disabled = false; $('play').focus({ preventScroll: true }); }
-  fail(e) { $('load').textContent = 'Le chargement a échoué (' + e.message + '). Vérifie ta connexion puis recharge la page.'; }
-  start() { document.body.classList.add('walking'); this.toast(matchMedia('(pointer: coarse)').matches ? 'Pouce gauche pour marcher, pouce droit pour regarder' : 'ZQSD pour marcher, Maj pour courir, M pour le plan', 6); }
-  menu(o) { document.body.classList.toggle('menu', o); if (o) $('resume').focus({ preventScroll: true }); }
+  // au clavier la réponse est immédiate, sans animation ; à la souris ou au doigt, elle est animée
+  now(key) { if (!key) return; body.classList.add('net'); requestAnimationFrame(() => requestAnimationFrame(() => body.classList.remove('net'))); }
+  spots() { for (const s of this.w.idx.spots) { const b = document.createElement('button'); b.textContent = s.n; b.className = 'btn'; b.onclick = () => this.go(s.x, s.z, s); $('spots').append(b); } }
+  go(x, z, s) { this.p.place(x, z, s ? -s.a * Math.PI / 180 : undefined); this.onTeleport(s ? s.n : this.street(x, z)); }
+  progress(v) { const n = Math.round(v * 100); $('bar').style.transform = `scaleX(${v})`; $('pct').textContent = n + ' %'; $('prog').setAttribute('aria-valuenow', n); }
+  ready() { body.classList.add('ready'); $('play').disabled = false; $('play').focus({ preventScroll: true }); }
+  fail(e) { body.classList.add('echec'); $('load').textContent = 'Le chargement a échoué (' + e.message + '). Vérifie ta connexion, puis réessaie. '; const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Réessayer'; b.onclick = () => location.reload(); $('load').append(b); }
+  start() { body.classList.add('walking'); this.toast(matchMedia('(pointer: coarse)').matches ? 'Pouce gauche pour marcher, pouce droit pour regarder' : 'ZQSD pour marcher, Maj pour courir, M pour le plan', 6); }
+  menu(o, key) { if (body.classList.contains('menu') === o) return; this.now(key); body.classList.toggle('menu', o); if (o) { $('volet').scrollTop = 0; $('resume').focus({ preventScroll: true }); } else if (document.activeElement) document.activeElement.blur(); }
   // choix Performances ou Qualité, présent à l'accueil et dans le menu
-  mode(v, advice) { document.querySelectorAll('.modes input').forEach(e => { e.checked = e.value === v; e.parentNode.classList.toggle('conseil', e.value === advice); }); }
-  toast(t, s = 3) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(this.tt); this.tt = setTimeout(() => e.classList.remove('on'), s * 1000); }
-  toggleMap() { this.mapOpen = !this.mapOpen; document.body.classList.toggle('map', this.mapOpen); if (this.mapOpen) { this.p.active = false; this.p.keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); this.drawBig(); } else this.onPlay(); }
+  mode(v, advice) { body.dataset.mode = v; document.querySelectorAll('.modes input').forEach(e => { e.checked = e.value === v; e.parentNode.classList.toggle('conseil', e.value === advice); }); }
+  toast(t, s = 3) { const e = $('toast'); if (e.textContent !== t) e.textContent = t; e.classList.add('on'); this.tl = s; this.arm(); }
+  arm() { clearTimeout(this.tt); this.tt = setTimeout(() => { if (document.hidden) return; this.tl = 0; $('toast').classList.remove('on'); }, this.tl * 1000); }
+  // pendant un déplacement lointain, un voile cache la ville qui se charge
+  veil(n) { if (n === null) body.classList.remove('voile'); else { $('dest').textContent = n; body.classList.add('voile'); } }
+  toggleMap(key, walk = true) {
+    this.mapOpen = !this.mapOpen; this.now(key); body.classList.toggle('map', this.mapOpen);
+    if (this.mapOpen) { this.p.active = false; this.p.keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); this.hover(null); this.plan.open(this.p.pos.x, this.p.pos.z); this.carte.crop().then(c => { if (!this.mapOpen) return c.im.close(); if (this.carte.full) this.carte.full.im.close(); this.carte.full = c; this.plan.wake(); }).catch(() => {}); }
+    else { this.plan.close(); setTimeout(() => { if (this.mapOpen) return; const c = this.carte; if (c.full) { c.full.im.close(); c.full = null; } $('mapcv').width = $('mapcv').height = 1; }, 260); if (walk) this.onPlay(key); }      // le grand plan rend sa mémoire dès qu'il est fermé
+  }
+  inside(x, z) { return this.w.has.has(Math.floor(x / 250) + '_' + Math.floor(-z / 250)); }
+  pick(x, z, s) { if (s) { x = s.x; z = s.z; } if (!this.inside(x, z)) return this.toast('Cet endroit est hors de la zone reconstituée'); this.toggleMap(false, false); this.go(x, z, s); }
+  hover(x, z, s) { const e = $('cap'), t = x === null ? '' : s ? s.n : this.inside(x, z) ? this.street(x, z) || this.commune(x, z) || 'Alentours' : 'Hors de la zone reconstituée'; if (e.textContent !== t) e.textContent = t; body.classList.toggle('vise', !!t); }
   street(x, z) { let best = 26, n = ''; for (const r of this.w.idx.roads) { if (!r.n) continue; for (const l of r.l) for (let i = 0; i + 4 < l.length; i += 2) { const ax = l[i], az = l[i + 1], dx = l[i + 2] - ax, dz = l[i + 3] - az; if (Math.min(ax, ax + dx) - 30 > x || Math.max(ax, ax + dx) + 30 < x || Math.min(az, az + dz) - 30 > z || Math.max(az, az + dz) + 30 < z) continue; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(x - ax - dx * t, z - az - dz * t) - l[l.length - 1] / 2; if (d < best) { best = d; n = r.n; } } } return n; }
   commune(x, z) { for (const c of this.w.idx.communes) { let ok = false; const p = c.p; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > z) !== (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) ok = !ok; if (ok) return c.n; } return ''; }
-  paint(cv, cx, cz, w, rot) {
-    const g = cv.getContext('2d'), W = cv.width, H = cv.height, k = W / w, h = w * H / W; g.fillStyle = '#3c4733'; g.fillRect(0, 0, W, H); const c = this.crop; if (c) { const s = c.im.width / c.w, r = c.im.height / c.h; g.imageSmoothingQuality = 'high'; g.drawImage(c.im, (cx - w / 2 - c.x) * s, (cz - h / 2 - c.z) * r, w * s, h * r, 0, 0, W, H); }
-    g.lineCap = 'round'; g.lineJoin = 'round'; for (const r of this.w.idx.roads) for (const l of r.l) { const n = l.length - 1; let vis = false; for (let i = 0; i < n; i += 2) if (Math.abs(l[i] - cx) < w && Math.abs(l[i + 1] - cz) < h) { vis = true; break; } if (!vis) continue; g.beginPath(); for (let i = 0; i < n; i += 2) g.lineTo((l[i] - cx) * k + W / 2, (l[i + 1] - cz) * k + H / 2); g.strokeStyle = 'rgba(255,253,244,.72)'; g.lineWidth = Math.max(1, l[n] * k * .8); g.stroke(); }
-    const X = (this.p.pos.x - cx) * k + W / 2, Y = (this.p.pos.z - cz) * k + H / 2, u = devicePixelRatio > 1 ? 1.5 : 1; g.save(); g.translate(X, Y); g.rotate(-this.p.yaw); g.beginPath(); g.moveTo(0, -11 * u); g.lineTo(8 * u, 9 * u); g.lineTo(0, 5 * u); g.lineTo(-8 * u, 9 * u); g.closePath(); g.fillStyle = '#c8102e'; g.strokeStyle = '#fff'; g.lineWidth = 2.5 * u; g.stroke(); g.fill(); g.restore();
+  // plaque de rue : le nom reste écrit pendant qu'elle s'efface, et change en fondu
+  sign(n) { const p = $('plaque'), s = $('street'), on = p.classList.contains('on'); clearTimeout(this.st); if (!n) return p.classList.remove('on'); if (!on) { s.textContent = n; s.classList.remove('swap'); p.classList.add('on'); return; } s.classList.add('swap'); this.st = setTimeout(() => { s.textContent = n; s.classList.remove('swap'); }, 120); }
+  // petit plan : une image un peu plus grande que le cadre, simplement décalée à chaque pas ; elle n'est redessinée que tous les 70 m
+  mini(x, z, yaw) {
+    const c = this.carte, i = c.im; if (!this.cutting && (!i || Math.max(Math.abs(x - i.x - i.w / 2), Math.abs(z - i.z - i.h / 2)) > 300)) { this.cutting = true; c.crop(x, z, 1100).then(n => { if (c.im) c.im.im.close(); c.im = n; this.mc = null; this.cutting = false; }, () => { setTimeout(() => { this.cutting = false; }, 5000); }); }
+    const m = this.mc; if (!m || Math.abs(x - m[0]) > 70 || Math.abs(z - m[1]) > 70) { this.ms ||= $('mini').clientWidth; if (!this.ms) return; const cv = $('minicv'), d = Math.min(2, devicePixelRatio), s = Math.ceil(this.ms * 1.8); if (cv.width !== Math.round(s * d)) { cv.width = cv.height = Math.round(s * d); cv.style.width = cv.style.height = s + 'px'; cv.style.margin = -s / 2 + 'px'; } this.mc = [x, z]; this.mg ||= cv.getContext('2d', { alpha: false }); c.paint(this.mg, x, z, this.ms / VIEW * d); this.px = NaN; }
+    if (Math.abs(x - this.px) < .02 && Math.abs(z - this.pz) < .02 && Math.abs(yaw - this.pw) < .004) return; this.px = x; this.pz = z; this.pw = yaw; const k = this.ms / VIEW; $('minicv').style.transform = `translate3d(${(this.mc[0] - x) * k}px,${(this.mc[1] - z) * k}px,0)`; $('fleche').style.transform = `rotate(${-yaw}rad)`;
   }
-  // seul le morceau utile du plan aérien reste en mémoire ; il est redécoupé quand on s'éloigne
-  async cut(cx, cz, w) {
-    if (this.cutting) return; this.cutting = true; try { this.blob ||= await load('w/far.webp'); this.dim ||= await createImageBitmap(this.blob).then(i => { const d = [i.width, i.height]; i.close(); return d; }); const [x0, z0, x1, z1] = this.w.idx.bounds, s = this.dim[0] / (x1 - x0), r = this.dim[1] / (z1 - z0), n = Math.round(w * s), m = Math.round(w * r), a = Math.round((cx - w / 2 - x0) * s), b = Math.round((cz - w / 2 - z0) * r), im = await createImageBitmap(this.blob, a, b, n, m); if (this.crop) this.crop.im.close(); this.crop = { im, x: x0 + a / s, z: z0 + b / r, w: n / s, h: m / r }; this.px = NaN; } catch { /* le plan reste uni */ } this.cutting = false;
-  }
-  async drawBig() { this.paintBig(); await this.cut(this.p.pos.x, this.p.pos.z, 2600); if (this.mapOpen) this.paintBig(); }
-  paintBig() { const cv = $('mapcv'), b = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio); cv.width = b.width * d; cv.height = b.height * d; this.mw = 2100; this.mh = this.mw * b.height / b.width; const [x0, z0, x1, z1] = this.w.idx.bounds; this.mx = this.p.pos.x; this.mz = this.p.pos.z; this.paint(cv, this.mx, this.mz, this.mw); const g = cv.getContext('2d'), k = cv.width / this.mw; g.font = `600 ${13 * d}px "Barlow Condensed"`; g.textAlign = 'center'; for (const s of this.w.idx.spots) { const X = (s.x - this.mx) * k + cv.width / 2, Y = (s.z - this.mz) * k + cv.height / 2; g.fillStyle = '#16356f'; g.beginPath(); g.arc(X, Y, 4 * d, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 4 * d; g.strokeText(s.n, X, Y - 9 * d); g.fillText(s.n, X, Y - 9 * d); } }
   update(dt, mode) {
-    if (mode !== 'walk') return; this.t += dt; if (this.t < .15) return; this.t = 0; const { x, z } = this.p.pos, m = $('mini'); if (!m.width || m.dataset.d !== String(devicePixelRatio)) { const d = Math.min(2, devicePixelRatio); m.width = m.height = 168 * d; m.dataset.d = String(devicePixelRatio); } if (!this.cutting && (!this.crop || Math.max(Math.abs(x - this.crop.x - this.crop.w / 2), Math.abs(z - this.crop.z - this.crop.h / 2)) > this.crop.w / 2 - 130)) this.cut(x, z, 700); const yaw = this.p.yaw; if (Math.abs(x - this.px) < .25 && Math.abs(z - this.pz) < .25 && Math.abs(yaw - this.pw) < .03) return; this.px = x; this.pz = z; this.pw = yaw; this.paint(m, x, z, 230);
-    if (!this.k || (this.k = (this.k + 1) % 3) === 0) { this.k = 1; const n = this.street(x, z), c = this.commune(x, z); if (n !== this.ln) { this.ln = n; $('street').textContent = n; $('plaque').classList.toggle('on', !!n); } if (c !== this.lc) { this.lc = c; $('town').textContent = c || 'Alentours'; } }
+    if (mode !== 'walk') return; const { x, z } = this.p.pos; this.mini(x, z, this.p.yaw); this.t += dt; if (this.t < .4) return; this.t = 0;
+    const n = this.street(x, z), c = this.commune(x, z) || 'Alentours'; if (n !== this.ln && n === this.seen) { this.ln = n; this.sign(n); } this.seen = n; if (c !== this.lc) { this.lc = c; $('town').textContent = c; }      // un nom doit être vu deux fois : pas de clignotement aux carrefours
   }
 }
