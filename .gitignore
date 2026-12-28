@@ -1,0 +1,6 @@
+graphify-out/
+node_modules/
+work/
+__pycache__/
+*.blend
+*.blend1
