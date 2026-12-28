@@ -15,7 +15,7 @@ NG = int(TILE/G)+1
 OUT = os.path.join(SITE, 'w')
 # couches de matières (voir tools/atlas.py)
 PLASTER, AGED, RUBBLE, BRICK, STONE, TILE_OLD, TILE_MEC, SLATE, METAL, CONCRETE, ASPHALT, GRAVEL, GRASS, SOIL, FOREST, COBBLE, WOOD, HEDGE = range(18)
-WIRE = 30
+WIRE, PICKET = 30, 31
 # types d'objets répétés (voir tools/assets.py)
 KINDS = ['win_old_sh', 'win_old', 'win_mod', 'win_mod_sh', 'win_small', 'door_old', 'door_mod', 'garage', 'barn', 'shop', 'dormer', 'velux', 'win_church', 'lamp', 'lamp_old', 'pole', 'bench', 'bollard', 'car', 'sign_stop', 'sign_yield', 'bin', 'post']
 K = {k: i for i, k in enumerate(KINDS)}
@@ -58,12 +58,14 @@ class Ground:
 
 # ------------------------------------------------------------------ maillage d'une tuile
 class Mesh:
-    def __init__(s): s.P, s.N, s.U, s.C, s.I, s.n = [], [], [], [], [], 0
+    # groupes de dessin : S volumes, R voirie, H détails de près, L leur version simple, W grillages, B barreaux simplifiés
+    def __init__(s): s.P, s.N, s.U, s.C, s.I, s.n = [], [], [], [], [], 0; s.g, s.at, s.T = 'S', None, []
     def add(s, P, N, U, col, layer, I):
         P = np.asarray(P, float).reshape(-1, 3); n = len(P)
         N = np.broadcast_to(np.asarray(N, float), (n, 3)); U = np.asarray(U, float).reshape(-1, 2)
         c = np.zeros((n, 4), np.uint8); c[:, :3] = np.clip(col, 0, 255); c[:, 3] = layer
-        s.P.append(P); s.N.append(N); s.U.append(U); s.C.append(c); s.I.append(np.asarray(I, np.uint32).reshape(-1)+s.n); s.n += n
+        s.P.append(P); s.N.append(N); s.U.append(U); s.C.append(c); I = np.asarray(I, np.uint32).reshape(-1); s.I.append(I+s.n); s.n += n
+        x, y = s.at if s.at is not None else P.mean(0)[:2]; s.T.append((s.g, x, y, len(I)//3))
     def quad(s, a, b, c, d, N, col, layer, uv=None):
         a, b, c, d = map(np.asarray, (a, b, c, d))
         if uv is None:
@@ -276,7 +278,7 @@ def build_building(b, M, inst, seg, ctx):
                 v, I = tri2d(h); z = r.z(v); u_, v_ = r.uv(v)
                 if abs(n@np.array([*r.a, 0])) > .1 and r.kind != 'flat': u_, v_ = v_, u_
                 P = np.c_[v, z]; M.add(P, n, np.c_[u_, v_/max(n[2], .3)] if r.kind != 'flat' else v-r.c, rcol, rl, I)
-                if r.kind != 'flat': M.add(P-[0, 0, th], (0, 0, -1), np.c_[u_, v_], (120, 104, 86), WOOD, I[:, ::-1])
+                if r.kind != 'flat': M.g = 'H'; M.add(P-[0, 0, th], (0, 0, -1), np.c_[u_, v_], (120, 104, 86), WOOD, I[:, ::-1]); M.g = 'S'
             # rives et gouttières
             cs = np.array(g.exterior.coords)[:, :2]
             for a, d in zip(cs[:-1], cs[1:]):
@@ -290,9 +292,9 @@ def build_building(b, M, inst, seg, ctx):
                     M.quad([*s, zs-th], [*e, ze-th], [*e, ze+up], [*s, zs+up], n, rcol*.8 if r.kind != 'flat' else (190, 188, 182), WOOD if r.kind != 'flat' and not b.big else CONCRETE)
                     if up: M.quad([*e, ze], [*s, zs], [*s, zs+up], [*e, ze+up], -n, (170, 168, 162), CONCRETE)
                     if r.kind in ('gable', 'hip') and not b.light and L > 1.2 and abs(zs-ze) < .05:   # gouttière
-                        o = n[:2]*.11; zc = [152, 156, 158] if b.old else [226, 224, 218]
+                        M.g = 'H'; o = n[:2]*.11; zc = [152, 156, 158] if b.old else [226, 224, 218]
                         M.quad([*s, zs-.05], [*(s+o), zs-.05], [*(e+o), ze-.05], [*e, ze-.05], (0, 0, 1), np.array(zc)*.45, METAL)
-                        M.quad([*(s+o), zs-.15], [*(e+o), ze-.15], [*(e+o), ze-.03], [*(s+o), zs-.03], n, zc, METAL)
+                        M.quad([*(s+o), zs-.15], [*(e+o), ze-.15], [*(e+o), ze-.03], [*(s+o), zs-.03], n, zc, METAL); M.g = 'S'
         # faîtage
         if r.kind in ('gable', 'hip') and not b.light and not b.big:
             l = r.L if r.kind == 'gable' else max(r.L-r.W, 0); zr = r.e+r.r
@@ -312,7 +314,9 @@ def build_building(b, M, inst, seg, ctx):
                     if not p.contains(Point(cc)): continue
                     zr = r.e+r.r; h = .75+q[9]*.6; col, ly = ((156, 112, 94), BRICK) if q[10] < .65 else (wc, PLASTER)
                     M.box(cc, r.b, .42 if b.old else .3, .24, float(r.z(cc))-.4, zr+h, col, ly); M.box(cc, r.b, .48 if b.old else .36, .3, zr+h, zr+h+.08, (178, 172, 160), CONCRETE)
+                    M.g = 'H'
                     for k in (-.18, .18): M.box(cc+r.b*k, r.b, .09, .09, zr+h+.08, zr+h+.38, (176, 104, 78), STONE)
+                    M.g = 'S'
         # --- murs
         cs = np.array(p.exterior.coords)[:, :2]; per = 0
         for a, d in zip(cs[:-1], cs[1:]):
@@ -533,26 +537,27 @@ def build_fence(l, kind, q, front, M, seg, ground):
     for a, d in zip(c[:-1], c[1:]):
         L = np.linalg.norm(d-a)
         if L < .15: continue
-        t = (d-a)/L; m = (a+d)/2; za, zd = float(ground.z(*a)), float(ground.z(*d)); z = min(za, zd)
+        t = (d-a)/L; m = (a+d)/2; M.g, M.at = 'S', m; za, zd = float(ground.z(*a)), float(ground.z(*d)); z = min(za, zd)
         if kind == 'stone':
             h = 1.7+q[2]*.7; col = np.array((206, 190, 160))+q[3]*14
             M.box(m, t, L/2+.02, .17, z-.4, z+h, col, RUBBLE if q[4] < .7 else AGED, top=False); M.box(m, t, L/2+.05, .24, z+h, z+h+.09, (168, 112, 88) if q[5] < .6 else (190, 184, 170), TILE_OLD if q[5] < .6 else CONCRETE)
         elif kind == 'low':
             M.box(m, t, L/2, .1, z-.4, z+.75, NEW[int(q[2]*6.99)], PLASTER, top=False); M.box(m, t, L/2, .14, z+.75, z+.81, (196, 190, 178), CONCRETE); h = 1.45
             col = (238, 238, 234) if q[3] < .5 else (84, 100, 88) if q[3] < .8 else (120, 88, 62)
+            M.g = 'B'; M.quad([*a, z+.86], [*d, z+.86], [*d, z+1.46], [*a, z+1.46], [-t[1], t[0], 0], col, PICKET, [(0, 0), (L, 0), (L, .6), (0, .6)]); M.g = 'H'
             for k in np.arange(.12, L, .24): M.box(a+t*k, t, .045, .014, z+.86, z+1.42+.08*math.sin(k*1.9), col, METAL if q[3] < .8 else WOOD)
             for hz in (.95, 1.3): M.box(m, t, L/2, .02, z+hz, z+hz+.05, col, METAL)
         elif kind == 'panel':
             h = 1.75; M.box(m, t, L/2, .03, z-.2, z+h, [(150, 128, 104), (188, 186, 180), (120, 126, 126)][int(q[2]*2.99)], WOOD if q[2] < .7 else CONCRETE); M.box(a, t, .05, .05, z-.2, z+h+.05, (140, 134, 126), CONCRETE)
         elif kind == 'wire':
             h = 1.5; n = [-t[1], t[0], 0]
-            for s in (1, -1):
-                A, D, ZA, ZD = (a, d, za, zd) if s < 0 else (d, a, zd, za)
-                M.quad([*A, ZA-.02], [*D, ZD-.02], [*D, ZD+h], [*A, ZA+h], np.array(n)*s, (92, 116, 92), WIRE)
+            M.g = 'W'; M.quad([*a, za-.02], [*d, zd-.02], [*d, zd+h], [*a, za+h], n, (92, 116, 92), WIRE); M.g = 'H'
             for k in np.arange(0, L, 2.4): M.box(a+t*k, t, .022, .022, z-.2, z+h+.04, (92, 116, 92), METAL)
         else:
             h = 1.35+q[2]*.75; hw = .32+q[3]*.14; k = max(1, int(L/1.2)); P = []; col = np.array((104, 122, 66))*(.82+.36*q[4])
-            n = np.array([-t[1], t[0]]); r = np.random.default_rng(int(q[5]*1e6))
+            n = np.array([-t[1], t[0]]); r = np.random.default_rng(int(q[5]*1e6)); M.g = 'L'
+            for s in (1, -1): p, o = (d, a) if s > 0 else (a, d); w = n*s*hw; M.quad([*(p+w), z-.25], [*(o+w), z-.25], [*(o+w*.86), z+h*.94], [*(p+w*.86), z+h*.94], [*(n*s*.95), .3], col*.96, HEDGE)
+            w = n*hw*.86; M.quad([*(a-w), z+h*.94], [*(d-w), z+h*.94], [*(d+w), z+h*.94], [*(a+w), z+h*.94], (0, 0, 1), col, HEDGE); M.g = 'H'
             for s in (1, -1):
                 xs = np.linspace(0, L, k+1); prof = [(1.0, -.25), (1.12, h*.45), (.92, h*.9), (0, h+.04)]
                 G2 = np.array([[np.r_[a+t*x+n*s*hw*w*(1+(r.random()-.5)*.22), z+zz+(r.random()-.5)*.1] for x in xs] for w, zz in prof])
@@ -565,7 +570,7 @@ def build_fence(l, kind, q, front, M, seg, ground):
                         u0, u1 = xs[j], xs[j+1]; uv = [(u0, i*.7), (u1, i*.7), (u1, i*.7+.7), (u0, i*.7+.7)]
                         M.add([p0, p1, p2, p3], nn, uv, col, HEDGE, [0, 1, 2, 0, 2, 3])
                 e0 = G2[:, 0] if s > 0 else G2[:, -1]
-        seg.append((*a, *d, z-.4, z+h))
+        M.g, M.at = 'S', None; seg.append((*a, *d, z-.4, z+h))
 
 # ------------------------------------------------------------------ arbres
 def trees(ground, blds, water, bridges):
@@ -595,17 +600,19 @@ def write_tile(path, meta, arrays):
     with open(path, 'wb') as f: f.write(gzip.compress(struct.pack('<I', len(h))+h+blob, 7, mtime=0))
 CARC = [(236, 236, 236), (222, 222, 220), (52, 56, 60), (30, 32, 36), (150, 154, 158), (176, 180, 184), (40, 62, 104), (126, 24, 28), (96, 104, 96), (196, 186, 164)]
 Q = 200.  # précision 5 mm
+GROUPS = dict(S=0, L=1, R=5, H=6, W=10, B=11)     # H, L et B : un bloc par quart de tuile
 def pack_mesh(M, cx, cy):
     if not M.n: return {}
+    key = np.repeat([GROUPS[g]+((x > cx)+2*(y > cy) if g in 'HLB' else 0) for g, x, y, _ in M.T], [t[3] for t in M.T]); od = np.argsort(key, kind='stable'); gr = np.r_[0, np.cumsum(np.bincount(key, minlength=15))]*3
     P, N, U, C, I = map(np.concatenate, (M.P, M.N, M.U, M.C, M.I))
     P = np.c_[P[:, 0]-cx, P[:, 2]-H0, -(P[:, 1]-cy)]; N = np.c_[N[:, 0], N[:, 2], -N[:, 1]]; N = N/np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-6)
     A = np.c_[np.clip(np.round(P*Q), -32767, 32767)].astype(np.int16); Nn = np.c_[np.round(N*127), np.zeros(len(N))].astype(np.int8); Uu = np.round(U*50).astype(np.int64)
     Uu = ((Uu+32768) % 65536-32768).astype(np.int16)
     full = np.concatenate([A.view(np.uint8).reshape(len(A), 6), Nn.view(np.uint8), Uu.view(np.uint8).reshape(len(A), 4), C], 1); u, inv = np.unique(full, axis=0, return_inverse=True)
-    # garde l'ordre d'apparition (meilleure compression et cache de sommets)
-    first = np.full(len(u), len(full)); np.minimum.at(first, inv.ravel(), np.arange(len(full))); od = np.argsort(first); rank = np.empty(len(u), int); rank[od] = np.arange(len(u)); u = u[od]
-    I = rank[inv.ravel()][I.astype(np.int64)]
-    return dict(p=u[:, :6].copy().view(np.int16).reshape(-1, 3), n=u[:, 6:10].copy().view(np.int8), u=u[:, 10:14].copy().view(np.int16).reshape(-1, 2), c=u[:, 14:18].copy(), i=I.astype(np.uint16 if len(u) < 65536 else np.uint32))
+    # triangles par groupe, sommets dans l'ordre d'usage (meilleure compression et cache de sommets)
+    I = inv.ravel()[I.astype(np.int64).reshape(-1, 3)[od].ravel()]; first = np.full(len(u), len(I)); np.minimum.at(first, I, np.arange(len(I))); od = np.argsort(first); rank = np.empty(len(u), int); rank[od] = np.arange(len(u)); u = u[od]
+    I = rank[I]
+    return dict(gr=gr.astype(np.uint32), p=u[:, :6].copy().view(np.int16).reshape(-1, 3), n=u[:, 6:10].copy().view(np.int8), u=u[:, 10:14].copy().view(np.int16).reshape(-1, 2), c=u[:, 14:18].copy(), i=I.astype(np.uint16 if len(u) < 65536 else np.uint32))
 
 # ------------------------------------------------------------------ assemblage
 def cached(name, deps, fn):
@@ -753,12 +760,13 @@ def tile(key):
         c = b.p.centroid
         if x0 <= c.x < x0+TILE and y0 <= c.y < y0+TILE: build_building(b, M, inst, seg, ctx)
     nb = M.n
-    rp = RP.intersection(bx); drape(rp, o, M, gr, .03, (134, 132, 129), ASPHALT, cell=G, skirt=(-.05, (138, 134, 124), GRAVEL, .5), clip=clip)
+    M.g = 'R'; rp = RP.intersection(bx); drape(rp, o, M, gr, .03, (134, 132, 129), ASPHALT, cell=G, skirt=(-.05, (138, 134, 124), GRAVEL, .5), clip=clip)
     drape(Pk.intersection(bx), o, M, gr, .03, (140, 138, 135), ASPHALT, cell=G, skirt=(-.05, (138, 134, 124), GRAVEL, .4), clip=clip)
     sw = SW.intersection(bx); curb = sw.intersection(RP.buffer(.16)); drape(sw.difference(curb), o, M, gr, .12, (158, 154, 148), ASPHALT, cell=G, skirt=(-.3, (178, 174, 166), CONCRETE), clip=clip)
     drape(curb, o, M, gr, .125, (190, 186, 178), CONCRETE, cell=G, skirt=(-.3, (186, 182, 174), CONCRETE), clip=clip)
     for g in marks_in(mtree, marks, bx): drape(g, o, M, gr, .045, (232, 232, 228), ASPHALT)
     for g in marks_in(ztree, zebra, bx): drape(g, o, M, gr, .045, (236, 236, 232), ASPHALT)
+    M.g = 'S'
     for r in bridges:
         c = r['l'].centroid
         if bx.contains(c): bridge_mesh(r, M, seg)

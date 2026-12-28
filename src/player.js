@@ -19,6 +19,7 @@ export class Player {
   place(x, z, yaw) { this.pos.set(x, 0, z); this.v.set(0, 0, 0); if (yaw !== undefined) { this.yaw = yaw; this.pitch = 0; } this.settle = true; }
   floor(x, z, y) { const h = this.w.height(x, z); if (h === null) return null; const wl = this.w.water(x, z), d = this.w.deck(x, z, y); let f = h; if (wl !== null && h < wl - 1.2) f = wl - 1.2; if (d !== null && d > f) f = d; return f; }
   jump() { if (this.ground) { this.v.y = 4.6; this.ground = false; } }
+  get moving() { return this.keys.size > 0 || !!(this.stick[0] || this.stick[1]) || Math.abs(this.yaw - this.cam.rotation.y) > 1e-5 || Math.abs(this.pitch - this.cam.rotation.x) > 1e-5; }
   step(dt) {
     if (this.settle) { const f = this.floor(this.pos.x, this.pos.z, 1e4); if (f === null) return; this.pos.y = f; this.settle = false; this.eye = 0; if (!this.ghost) this.unstick(); }
     const k = this.keys, on = c => k.has(c) ? 1 : 0; let mx = 0, mz = 0; if (this.active) { mx = on('KeyD') + on('ArrowRight') - on('KeyA') - on('ArrowLeft') + this.stick[0]; mz = on('KeyS') + on('ArrowDown') - on('KeyW') - on('ArrowUp') + this.stick[1]; if (on('Space')) this.jump(); }

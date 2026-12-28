@@ -43,9 +43,9 @@ a{color:inherit;text-underline-offset:3px}
 #spots button{background:var(--bleu);border:2px solid var(--email);border-radius:4px;padding:.25em .75em .32em;font-weight:600;transition:background var(--t),transform 140ms ease-out}
 #spots button:hover{background:#23509f}#spots button:active{transform:scale(.97)}
 .reg{display:flex;flex-wrap:wrap;gap:14px 34px;align-items:center}
-.reg select{background:var(--nuit);border:2px solid rgba(247,245,236,.6);border-radius:4px;padding:.2em .5em;margin-left:.5em}
 .reg input{vertical-align:middle;margin-left:.6em;accent-color:var(--email);width:150px}
 /* plaque de rue émaillée */
+.modes{border:0;padding:0;min-width:0;display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}.modes legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.modes label{position:relative;display:grid;cursor:pointer;border:2px solid rgba(247,245,236,.5);border-radius:6px;padding:.3em .9em .42em;background:rgba(14,23,40,.6);transition:background var(--t),border-color var(--t)}.modes label:hover{border-color:var(--email)}.modes label:has(:checked){background:var(--bleu);border-color:#fff}.modes label:has(:focus-visible){outline:3px solid #ffd84a;outline-offset:2px}.modes input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.modes b{font-weight:700;font-size:21px;line-height:1.2}.modes i{font-style:normal;font-size:16px;opacity:.88;line-height:1.2}.modes .conseil b::after{content:"conseillé ici";font-weight:600;font-size:14px;margin-left:.6em;padding:.05em .5em .15em;border-radius:3px;background:var(--email);color:#16202f;vertical-align:2px}.modes+.reg{margin-top:16px}
 .hud{position:fixed;opacity:0;visibility:hidden;transition:opacity var(--t),visibility var(--t)}
 .walking:not(.menu) .hud{opacity:1;visibility:visible}
 #plaque{left:max(22px,env(safe-area-inset-left));bottom:max(24px,env(safe-area-inset-bottom));max-width:min(70vw,460px);background:var(--bleu);color:#fff;border:3px solid #fff;outline:5px solid var(--vert);border-radius:3px;padding:.3em .8em .42em;text-align:center;font-weight:600;font-size:clamp(20px,2.2vw,28px);line-height:1.08;box-shadow:0 6px 22px rgba(6,12,26,.4)}
@@ -62,8 +62,8 @@ a{color:inherit;text-underline-offset:3px}
 #mapcv{flex:1;min-height:0;width:100%;border:4px solid #fff;border-radius:6px;cursor:crosshair}
 #bigmap div{display:flex;justify-content:space-between;align-items:center;gap:20px}#closemap{background:none;border:2px solid var(--email);border-radius:4px;padding:.15em .8em .25em}
 @media (pointer:coarse){.tactile{display:block}.clavier{display:none!important}#mini{width:112px;height:112px}#ville{display:none}#plaque{bottom:auto;top:18px;left:50%;transform:translateX(-50%);max-width:44vw;font-size:18px}#dot{display:none}#toast{top:auto;bottom:max(24px,env(safe-area-inset-bottom));font-size:16px;max-width:calc(100vw - 260px)}}
-@media (max-height:560px){#intro .sous{font-size:18px}.note{font-size:14px;margin-top:12px}.ligne{margin-top:14px}#menu{justify-content:flex-start}}
-@media (max-height:420px){#intro .panneau{font-size:clamp(26px,11vh,44px)}#intro .sous{margin-top:12px}.note{font-size:12.5px;margin-top:9px}}
+@media (max-height:560px){.modes i{display:none}.modes{margin-top:12px}.modes b{font-size:18px}#intro .sous{font-size:18px}.note{font-size:14px;margin-top:12px}.ligne{margin-top:14px}#menu{justify-content:flex-start}}
+@media (max-height:420px){#intro .touches{display:none}#intro .modes{margin-top:10px}#intro .modes b{font-size:16px}#intro .modes label{padding:.15em .7em .25em}#intro .go{font-size:21px}#intro .panneau{font-size:clamp(26px,11vh,44px)}#intro .sous{margin-top:12px}.note{font-size:12.5px;margin-top:9px}}
 @media (pointer:coarse) and (max-width:560px){#plaque{top:18px;left:auto;right:150px;transform:none;max-width:calc(100vw - 260px);font-size:16px}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:1ms!important}}
 </style>
@@ -78,6 +78,7 @@ a{color:inherit;text-underline-offset:3px}
     <div id="load" role="status">Chargement <span id="pct">0 %</span><div class="rail"><div id="bar"></div></div></div>
     <div class="touches clavier"><span><b>Z Q S D</b>marcher</span><span><b>Souris</b>regarder</span><span><b>Maj</b>courir</span><span><b>Espace</b>sauter</span><span><b>M</b>plan</span><span><b>Échap</b>menu</span></div>
   </div>
+  <fieldset class="modes"><legend>Affichage</legend><label><input type="radio" name="m1" value="perf"><b>Performances</b><i>Le plus fluide, pour tous les ordinateurs</i></label><label><input type="radio" name="m1" value="beau"><b>Qualité</b><i>Ville détaillée jusqu'à 1,7 km, pour les PC puissants</i></label></fieldset>
   <p class="note">Emplacement, hauteur et toit des bâtiments, rues, relief et arbres viennent de données réelles. Les façades (couleurs, fenêtres, portes) sont inventées. Données : IGN (BD TOPO, BD ORTHO, RGE ALTI, cadastre), Licence Ouverte 2.0 ; © les contributeurs d'<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, ODbL ; textures Poly Haven, CC0.</p>
 </main>
 <section id="menu" aria-label="Menu">
@@ -85,7 +86,8 @@ a{color:inherit;text-underline-offset:3px}
   <div class="ligne"><button class="go" id="resume">Reprendre la balade</button></div>
   <h2>Aller directement à</h2><div id="spots"></div>
   <h2>Réglages</h2>
-  <div class="reg"><label>Qualité<select id="q"><option value="auto">Automatique</option><option value="low">Légère</option><option value="medium">Normale</option><option value="high">Élevée</option></select></label><label class="clavier">Sensibilité de la souris<input id="sens" type="range" min=".3" max="2.5" step=".1" value="1"></label></div>
+  <fieldset class="modes"><legend>Affichage</legend><label><input type="radio" name="m2" value="perf"><b>Performances</b><i>Le plus fluide, pour tous les ordinateurs</i></label><label><input type="radio" name="m2" value="beau"><b>Qualité</b><i>Ville détaillée jusqu'à 1,7 km, pour les PC puissants</i></label></fieldset>
+  <div class="reg"><label class="clavier">Sensibilité de la souris<input id="sens" type="range" min=".3" max="2.5" step=".1" value="1"></label></div>
   <div class="touches clavier" style="margin-top:22px"><span><b>Z Q S D</b>ou flèches</span><span><b>Maj</b>courir</span><span><b>Espace</b>sauter</span><span><b>M</b>plan</span><span><b>F</b>traverser les murs</span></div>
 </section>
 <canvas id="mini" class="hud" title="Ouvrir le plan"></canvas>

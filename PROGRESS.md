@@ -7,18 +7,22 @@ Mise en ligne : un push sur `main` publie `site/` (Worker Cloudflare à fichiers
 1. `bash tools/setup.sh` (Python, bpy, bibliothèques), `npm i`, puis `graphify hook install` et `graphify update .`
 2. `work/venv/bin/python tools/fetch.py` (données IGN/OSM, environ 3 min, reprend où il s'est arrêté)
 3. `tools/world.py` (tuiles 3D), `tools/ground.py` (sols), `tools/atlas.py`, `tools/assets.py`, `tools/trees.py`, `tools/sky.py`
-4. `npm run build` assemble `src/` dans `site/app.js`
+4. `npm run build` assemble `src/` dans `site/app.js` et `site/worker.js` (à relancer aussi après tout changement de `site/a` ou `site/w` : l'empreinte des données en dépend)
 5. Contrôles : `node tools/tests/vues.mjs work/vue 1100 680 '[[x,y,z,cx,cy,cz]]'` et `node tools/tests/marche.mjs work/marche`
 
 ## Fait (projet terminé, version en ligne)
 - Toute la zone : 400 tuiles, 2 780 corps de bâtiments, 24 000 arbres, routes, trottoirs, clôtures, ponts, eau.
 - Église de Bray modélisée à la main (emprise et hauteurs réelles), flèches de Mousseaux et de Mouy, péniche du quai.
 - 157 plaques de rue, 14 enseignes d'équipements publics, 3 panneaux d'entrée de ville, drapeaux, voitures garées.
-- Client Three.js : marche, collisions, nage lente, ombres, occlusion ambiante, herbe, plan, téléportation, tactile, qualité automatique.
+- Client Three.js : marche, collisions, nage lente, ombres, occlusion ambiante, herbe, plan, téléportation, tactile.
+- Deux modes au choix (accueil et menu) : **Performances** (niveaux mini, low, light ; 250 à 450 m détaillés) et **Qualité** (medium, high, ultra ; 600 m à 1,7 km détaillés et texturés). Mode conseillé et niveau de départ d'après la carte graphique (`src/gpu.js`), puis ajustement en marchant (`adapt` dans `src/main.js`). `?q=ultra` force un niveau, `?mode=perf|beau` un mode.
+- Optimisations : textures compressées BC1/BC3 fabriquées en arrière-plan (`src/jobs.js`, `src/worker.js`, `src/crew.js`, repli sans compression ni arrière-plan), tuiles triées par groupes de détail (`GROUPS` dans `tools/world.py`), maillage du sol à 3 finesses, ombres à une zone par image (`src/sun.js`), rendu direct 8 bits (`src/post.js`), 60 images/s au plus, 30 à l'arrêt, 5 derrière un menu, données en cache longue durée (`site/_headers`).
 
 ## Contrôles passés
 - 10 vues du dessus comparées à la photo aérienne ; marche (rue, trottoir, jardin, mur, berge, pont, changement de tuile) sans erreur de console, en local et sur le site public.
-- `tools/tests/acces.py` : 97,7 à 99,3 % des espaces extérieurs atteignables à pied dans 4 secteurs. `tools/tests/tactile.mjs` : téléphone. `tools/tests/perf.mjs` : premier chargement 21,6 Mo.
+- `tools/tests/acces.py` : 97,7 à 99,3 % des espaces extérieurs atteignables à pied dans 4 secteurs. `tools/tests/tactile.mjs` : téléphone.
+- `tools/tests/bench.mjs <niveau>` (1366×768), mémoire graphique avant → après : léger 345 → 96 Mo, normal 527 → 214 Mo, élevé 739 → 283 Mo ; nouveaux niveaux : mini 78 Mo, ultra 394 Mo. Triangles dessinés : 2 à 4 fois moins. Premier chargement 12 à 14 Mo en Performances, 24 à 26 Mo en Qualité.
+- `tools/tests/gpu.mjs` (détection de 25 cartes), `cadence.mjs` (réglage automatique sur machines simulées), `memoire.mjs` (pas de fuite sur une longue balade).
 - Non mesuré : fluidité sur un vrai ordinateur (rendu logiciel seulement ici).
 
 ## Choix notés

@@ -30,7 +30,9 @@ def lin(a): return np.where(a <= .04045, a/12.92, ((a+.055)/1.055)**2.4)
 def srgb(a): return np.where(a <= .0031308, a*12.92, 1.055*np.maximum(a, 1e-9)**(1/2.4)-.055)
 if __name__ == '__main__':
     textures.fetch([a for a, *_ in LAYERS if a != 'hedge']); hedge(); meta = []; n = 1024
-    A = Image.new('RGB', (n*3, n*6)); N = Image.new('RGB', (n*3, n*6))
+    def put(kind, i, a, q):      # un fichier par couche, en 1024 et en 512 px (ordinateurs modestes)
+        im = Image.fromarray(np.uint8(a))
+        for z in (1024, 512): (im if z == n else im.resize((z, z), Image.BOX)).save(f'{OUT}/{kind}{z}_{i}.webp', quality=q, method=5)
     for i, (a, rep, con, rot) in enumerate(LAYERS):
         g = lambda k: Image.open(f'{D}/{a}_{k}.jpg').convert('RGB').resize((n, n), Image.LANCZOS)
         d = lin(np.asarray(g('diff'), np.float32)/255); nor = np.asarray(g('nor'), np.float32); arm = np.asarray(g('arm'), np.float32)
@@ -38,7 +40,7 @@ if __name__ == '__main__':
         # couleur normalisée : moyenne linéaire 0,35 ; la vraie teinte vient des sommets ou de la photo aérienne
         from scipy import ndimage as ndi
         low = np.stack([ndi.gaussian_filter(d[..., k], 150, mode='wrap') for k in range(3)], -1); m = d.mean((0, 1)); d = d/np.maximum(low, 1e-3)*.75+d/m*.25; d = (1+(d-1)*con)*arm[..., :1]/255*(255/max(arm[..., 0].mean(), 1))*.35
-        A.paste(Image.fromarray(np.uint8(np.clip(srgb(np.clip(d, 0, 1)), 0, 1)*255+.5)), ((i % 3)*n, i//3*n))
-        N.paste(Image.fromarray(np.uint8(np.stack([nor[..., 0], nor[..., 1], arm[..., 1]], -1))), ((i % 3)*n, i//3*n)); meta.append(rep)
-    A.save(f'{OUT}/mat.webp', quality=82, method=5); N.save(f'{OUT}/nor.webp', quality=86, method=5); json.dump(meta, open(f'{OUT}/mat.json', 'w'))
-    print('matières %.1f Mo' % (sum(os.path.getsize(f'{OUT}/{f}') for f in ('mat.webp', 'nor.webp'))/1e6))
+        put('c', i, np.clip(srgb(np.clip(d, 0, 1)), 0, 1)*255+.5, 82)
+        put('n', i, np.stack([nor[..., 0], nor[..., 1], arm[..., 1]], -1), 86); meta.append(rep)
+    json.dump(meta, open(f'{OUT}/mat.json', 'w')); import glob
+    for z in (1024, 512): print('matières %d px : %.1f Mo' % (z, sum(os.path.getsize(f) for f in glob.glob(f'{OUT}/[cn]{z}_*.webp'))/1e6))
