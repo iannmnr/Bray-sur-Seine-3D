@@ -1,7 +1,7 @@
 """Monuments modélisés à la main, d'après l'emprise cadastrale et les hauteurs relevées (surface moins terrain)."""
 import math, numpy as np
 RUB, STO, SLA, TIL, WOO, MET, CON, PLA = 2, 4, 7, 5, 16, 8, 9, 0
-WALL, TRIM, ARD, TUI = (204, 192, 168), (212, 202, 180), (98, 104, 114), (158, 112, 88)
+WALL, TRIM, ARD, TUI = (204, 192, 168), (212, 202, 180), (98, 104, 114), (146, 114, 98)
 class Kit:
     """Pièces d'architecture dans un repère local (u le long de l'axe, v en travers)."""
     def __init__(s, M, inst, K, ox, oy, deg, z0):
@@ -77,3 +77,9 @@ def drapeaux(M, inst, K, x, y, deg, z):
     for d in (-.5, 0, .5):
         k.box(-.02, .9, d*.7-.02, d*.7+.02, 0, .04, (200, 200, 196), MET)
         for i, c in enumerate(((30, 60, 150), (240, 240, 238), (200, 30, 44))): k.poly([(.25+i*.26, d*.7+i*.05, -.75), (.51+i*.26, d*.7+(i+1)*.05, -.75), (.51+i*.26, d*.7+(i+1)*.05, .02), (.25+i*.26, d*.7+i*.05, .02)], c, PLA)
+def peniche(M, inst, K, z):
+    """Péniche amarrée au quai, à la place où la photo aérienne en montre une."""
+    k = Kit(M, inst, K, -359.5+717759, 354+6812717, -14.5, z); H = [(-19, 0), (-17.6, -2.0), (-15, -2.5), (15.5, -2.5), (18.2, -1.7), (19.3, 0), (18.2, 1.7), (15.5, 2.5), (-15, 2.5), (-17.6, 2.0)]
+    k.walls(H, -.6, 1.15, (44, 52, 66), 8); k.poly([(u, v, 1.0) for u, v in H], (120, 116, 108), 8); k.walls([(u*1.005, v*1.02) for u, v in H], 1.1, 1.32, (214, 210, 200), 8); k.box(-12.5, 7.5, -1.9, 1.9, 1.0, 2.05, (226, 224, 216), 8); k.box(9, 14.8, -2.0, 2.0, 1.0, 2.5, (232, 230, 222), 8); k.box(10, 13, -1.7, 1.7, 2.5, 4.3, (236, 234, 228), 8)
+    for s_, v in ((-90, -1.72), (90, 1.72)): k.win(11.5, v, 3.05, 2.2, .85, s_, 'win_mod', (236, 236, 234))
+    k.win(9.98, 0, 3.05, 2.4, .85, 180, 'win_mod', (236, 236, 234)); k.box(-16, -15.8, -.05, .05, 1.0, 5.2, (236, 236, 232), 8)

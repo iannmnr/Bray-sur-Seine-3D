@@ -10,7 +10,7 @@ export class World {
     const step = (n => () => progress(++n / 10))(0), t = p => p.then(v => (step(), v));
     const [idx, sky, env, skyImg, kinds, trees, far, farH, mats, farB] = await Promise.all([t(json('w/world.json')), t(json('a/sky.json')), t(fetch('a/env.bin').then(r => r.arrayBuffer())), t(bitmap('a/sky.webp')), t(bin('a/kinds.bin')), t(bin('a/trees.bin')), t(bitmap('w/far.webp')), t(fetch('w/far.h').then(r => r.arrayBuffer())), t(this.materials()), t(bin('w/far.bin'))]);
     this.idx = idx; this.T = idx.tile; this.has = new Set(idx.tiles.map(k => k.join('_'))); this.lights(sky, new Uint16Array(env), skyImg); this.objects(kinds); this.trees(trees); this.farTerrain(far, new Uint16Array(farH)); this.wires();
-    this.mWorld = M.worldMaterial(); this.dWorld = M.worldDepth(); this.mWater = M.waterMaterial(); this.mLod = M.lodMaterial(); this.mImp = M.impostorMaterial(); this.groundIndex(); this.horizon(farB);
+    this.mWorld = M.worldMaterial(); this.dWorld = M.worldDepth(); this.mWater = M.waterMaterial(); this.mLod = M.lodMaterial(); this.mImp = M.impostorMaterial(); this.groundIndex(); this.horizon(farB); this.grassInit();
   }
   // tableaux de matières (couleur + relief)
   async materials(size = matSize()) {
@@ -55,6 +55,19 @@ export class World {
     const m = new THREE.Mesh(g, M.horizonMaterial()); m.scale.setScalar(1 / 6); m.frustumCulled = false; m.matrixAutoUpdate = false; m.updateMatrix(); this.scene.add(m); this.hz = g;
     const t = new THREE.Mesh(impostors(d, 6), this.mImp); t.frustumCulled = false; this.scene.add(t); this.farTrees = t;
   }
+  grassInit() {
+    U.tBlade.value = M.grassTexture(); const P = [], V = [], I = []; for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3, c = Math.cos(a), s = Math.sin(a), n = k * 4; for (const [x, y] of [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]]) { P.push(x * c, y, x * s); V.push(x + .5, y); } I.push(n, n + 1, n + 2, n, n + 2, n + 3); }
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(V, 2)); g.setIndex(I); this.grass = pool(g, M.grassMaterial(), null, this.scene); this.grass.mesh.castShadow = false;
+  }
+  // couleur et nature du sol lues dans les images de la tuile
+  soil(t) { if (!t.px) { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(t.msk, 0, 0, 256, 256, 0, 0, 256, 256); const m = g.getImageData(0, 0, 256, 256).data; g.drawImage(t.img, 0, 0, 256, 256); t.px = [m, g.getImageData(0, 0, 256, 256).data]; } return t.px; }
+  growGrass(p) {
+    const R = this.near.grass || 0, G = this.grass, S = .33; G.n = 0; if (R) { const i0 = Math.floor((p.x - R) / S), i1 = Math.ceil((p.x + R) / S), j0 = Math.floor((p.z - R) / S), j1 = Math.ceil((p.z + R) / S);
+      for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); h ^= h >>> 16; const a = (h & 255) / 255, b = (h >>> 8 & 255) / 255, c = (h >>> 16 & 255) / 255, x = (i + a) * S, z = (j + b) * S, d = Math.hypot(x - p.x, z - p.z); if (d > R) continue; const f = Math.min(1, (R - d) / (R * .45)); if (c > .2 + .8 * f) continue;
+        const t = this.tileAt(x, z); if (!t) continue; const [m, o] = this.soil(t), u = Math.min(255, Math.max(0, Math.floor((x - t.cx + 125) * 1.024))), v = Math.min(255, Math.max(0, Math.floor((z - t.cz + 125) * 1.024))), k = (v * 256 + u) * 4; if (m[k] < 120 || m[k] / 255 * 1.25 < c) continue; if (this.inside(x, z) || this.paved(t, x, z)) continue; const wl = this.water(x, z), y = this.height(x, z); if (wl !== null && y < wl + .05) continue; const s = (.22 + .26 * c * c + .05 * a) * (.6 + .4 * f) * (m[k] / 255); G.put(x, y - .02, z, a * 6.28, .55 + .4 * b, s * .8 * (.35 + .65 * f), 0, o[k], o[k + 1], o[k + 2]); } }
+    G.flush();
+  }
+  paved(t, x, z) { const u = Math.min(99, Math.max(0, Math.floor((x - t.cx + 125) / 2.5))), v = Math.min(99, Math.max(0, Math.floor((125 - (z - t.cz)) / 2.5))), l = t.d.low, k = v * 101 + u; return l[k] === 1 || l[k + 1] === 1 || l[k + 101] === 1 || l[k + 102] === 1; }
   updateHorizon() { const o = this.hz.index.array, R = this.hzR; let q = 0; for (let k = 0; k < R.length; k += 4) { const t = this.tiles.get(R[k] + '_' + R[k + 1]); if (t && t.ready) continue; o.set(this.hzI.subarray(R[k + 2], R[k + 3]), q); q += R[k + 3] - R[k + 2]; } this.hz.setDrawRange(0, q); this.hz.index.needsUpdate = true; }
   updateFar() {
     this.updateHorizon();
@@ -127,7 +140,7 @@ export class World {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = j * n + i; P[q * 3] = i * st - T / 2; P[q * 3 + 1] = h[q] / 200 - H - (d.low[q] ? .045 : 0); P[q * 3 + 2] = T / 2 - j * st; const gx = (at(i + 1, j) - at(i - 1, j)) / (2 * st), gz = -(at(i, j + 1) - at(i, j - 1)) / (2 * st), l = 127 / Math.hypot(gx, 1, gz); N[q * 4] = -gx * l; N[q * 4 + 1] = l; N[q * 4 + 2] = -gz * l; }
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(P, 3)); gg.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); gg.setIndex(this.gI);
     const tex = (i, srgb, mip) => { const x = new THREE.Texture(i); x.flipY = false; x.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; x.generateMipmaps = mip; x.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; x.anisotropy = mip ? 8 : 1; x.needsUpdate = true; return x; };
-    const tO = tex(img, true, true), tM = tex(msk, false, false); t.mask = null; t.disp = [gg, tO, tM]; const gm = new THREE.Mesh(gg, M.groundMaterial(tO, tM, cx, cz, T)); gm.receiveShadow = true; gm.matrixAutoUpdate = false; t.disp.push(gm.material); g.add(gm); t.msk = msk;
+    const tO = tex(img, true, true), tM = tex(msk, false, false); t.mask = null; t.disp = [gg, tO, tM]; const gm = new THREE.Mesh(gg, M.groundMaterial(tO, tM, cx, cz, T)); gm.receiveShadow = true; gm.matrixAutoUpdate = false; t.disp.push(gm.material); g.add(gm); t.msk = msk; t.img = img;
     if (d.p) {
       const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(pad4(d.p), 4)); b.setAttribute('normal', new THREE.BufferAttribute(d.n, 4, true)); b.setAttribute('uvm', new THREE.BufferAttribute(d.u, 2)); b.setAttribute('c4', new THREE.BufferAttribute(d.c, 4)); b.setIndex(new THREE.BufferAttribute(d.i, 1));
       const m = new THREE.Mesh(b, this.mWorld); m.scale.setScalar(1 / 200); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = this.dWorld; box(b, d.p); g.add(m); t.disp.push(b);
@@ -168,7 +181,7 @@ export class World {
       if (d.ip && far < obj) for (let i = 0; i < d.ip.length / 3; i++) { const x = cx + d.ip[i * 3] / 200, z = cz + d.ip[i * 3 + 2] / 200; if ((x - p.x) ** 2 + (z - p.z) ** 2 > obj * obj) continue; const k = d.ic[i * 4], name = this.kinds[k], me = this.metric.has(name), v = name === 'velux'; this.pools[k].put(x, d.ip[i * 3 + 1] / 200, z, d.ir[i * 3] / 65535 * 2 * Math.PI + Math.PI / 2, me ? 1 : d.ir[i * 3 + 1] / 100, me ? 1 : d.ir[i * 3 + 2] / 100, v ? d.ic[i * 4 + 1] * Math.PI / 180 : 0, d.ic[i * 4 + 1], d.ic[i * 4 + 2], d.ic[i * 4 + 3]); }
       if (d.tp) for (let i = 0; i < d.tp.length / 3; i++) { const x = cx + d.tp[i * 3] / 200, z = cz + d.tp[i * 3 + 2] / 200, q = (x - p.x) ** 2 + (z - p.z) ** 2; if (q > mid * mid) continue; const [r, g, b] = treeTint(d.tr[i * 4 + 3]); (q < tree * tree ? this.tFull : this.tMid)[d.tr[i * 4]].put(x, d.tp[i * 3 + 1] / 200, z, d.tr[i * 4 + 3] / 255 * 6.283, d.tr[i * 4 + 1] / 25, d.tr[i * 4 + 2] / 5, 0, r, g, b); }
     }
-    for (const q of [...this.pools, ...this.tFull, ...this.tMid]) q.flush();
+    for (const q of [...this.pools, ...this.tFull, ...this.tMid]) q.flush(); this.growGrass(p);
   }
   // ---- sol et obstacles
   tileAt(x, z) { const t = this.tiles.get(Math.floor(x / this.T) + '_' + Math.floor(-z / this.T)); return t && t.ready ? t : null; }
@@ -180,6 +193,7 @@ export class World {
   deck(x, z, y) {
     let best = null; for (const b of this.idx.bridges) for (let i = 0; i + 1 < b.p.length; i++) { const [ax, ay, az] = b.p[i], [bx, by, bz] = b.p[i + 1], dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz; if (!L) continue; const t = ((x - ax) * dx + (z - az) * dz) / L; if (t < -.02 || t > 1.02) continue; const o = Math.abs((x - ax) * dz - (z - az) * dx) / Math.sqrt(L); if (o > b.w) continue; const h = ay + (by - ay) * t + .05; if (y > h - 1.2 && (best === null || h > best)) best = h; } return best;
   }
+  inside(x, z) { const t = this.tileAt(x, z), b = t && t.d.bm; if (!b) return false; const k = Math.min(249, Math.max(0, Math.floor(z - t.cz + 125))) * 250 + Math.min(249, Math.max(0, Math.floor(x - t.cx + 125))); return (b[k >> 3] >> (7 - (k & 7)) & 1) === 1; }
   // un bâtiment rangé dans une tuile peut dépasser sur la voisine : on interroge aussi celle-ci
   obstacles(x, z, fn) {
     const T = this.T, seen = []; for (const ox of [-45, 45]) for (const oz of [-45, 45]) { const t = this.tileAt(x + ox, z + oz); if (!t || !t.d.sg || seen.includes(t)) continue; seen.push(t); const u = x - t.cx + 200, v = z - t.cz + 200, cells = [];
@@ -192,7 +206,7 @@ function box(g, p) { let a = [1e9, 1e9, 1e9], b = [-1e9, -1e9, -1e9]; for (let i
 function pool(g, mat, dep, scene) {
   let cap = 64; const mk = c => { q.P = new Float32Array(c * 3); q.A = new Float32Array(c * 4); q.C = new Uint8Array(c * 4); g.setAttribute('iP', new THREE.InstancedBufferAttribute(q.P, 3)); g.setAttribute('iA', new THREE.InstancedBufferAttribute(q.A, 4)); g.setAttribute('iC', new THREE.InstancedBufferAttribute(q.C, 4)); };
   const q = { n: 0, L: [], put(...a) { this.L.length = this.n; this.L.push(a); this.n++; }, flush() { const n = this.n; if (n > cap) { while (cap < n) cap *= 2; g.dispose(); mk(cap); } for (let i = 0; i < n; i++) { const a = this.L[i]; this.P[i * 3] = a[0]; this.P[i * 3 + 1] = a[1]; this.P[i * 3 + 2] = a[2]; this.A[i * 4] = a[3]; this.A[i * 4 + 1] = a[4]; this.A[i * 4 + 2] = a[5]; this.A[i * 4 + 3] = a[6]; this.C[i * 4] = a[7]; this.C[i * 4 + 1] = a[8]; this.C[i * 4 + 2] = a[9]; } for (const k of ['iP', 'iA', 'iC']) g.getAttribute(k).needsUpdate = true; g.instanceCount = n; m.visible = n > 0; } };
-  mk(cap); const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = dep; m.visible = false; scene.add(m); q.mesh = m; return q;
+  mk(cap); const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; if (dep) m.customDepthMaterial = dep; m.visible = false; scene.add(m); q.mesh = m; return q;
 }
 function impostors(d, Qz) {
   const n = d.tp.length / 3, g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);

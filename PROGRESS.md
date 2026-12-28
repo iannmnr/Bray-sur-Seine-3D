@@ -1,22 +1,24 @@
-# Bray-sur-Seine 3D : état du projet
+# État du projet
 
-But : visiter à pied, à la première personne, Bray-sur-Seine (77051) et Mousseaux-lès-Bray (77321) + 500 m.
+Site : promenade à la première personne dans Bray-sur-Seine et Mousseaux-lès-Bray (+ 500 m).
+Mise en ligne : un push sur `main` publie `site/` (Worker Cloudflare à fichiers statiques, voir `wrangler.jsonc`).
 
-## État
-- [x] Page minimale sur main
-- [x] Phase 0 : site relié à Cloudflare (Worker statique, `wrangler.jsonc`, dossier publié `site`, chaque push sur main est publié)
-- [ ] 1. Carré de 300 m au centre de Bray, jouable et en ligne
-- [ ] 2. Tout Bray, tout Mousseaux, 500 m autour
-- [ ] 3. Lieux importants, végétation, mobilier, lumière
-- [ ] 4. Optimisation, vérifications, rapport final
+## Reprendre après effacement de la machine
+1. `bash tools/setup.sh` (Python, bpy, bibliothèques), `npm i`, puis `graphify hook install` et `graphify update .`
+2. `work/venv/bin/python tools/fetch.py` (données IGN/OSM, environ 3 min, reprend où il s'est arrêté)
+3. `tools/world.py` (tuiles 3D), `tools/ground.py` (sols), `tools/atlas.py`, `tools/assets.py`, `tools/trees.py`, `tools/sky.py`
+4. `npm run build` assemble `src/` dans `site/app.js`
+5. Contrôles : `node tools/tests/vues.mjs work/vue 1100 680 '[[x,y,z,cx,cy,cz]]'` et `node tools/tests/marche.mjs work/marche`
 
-## Règles
-- Pas de Google Maps, Street View ni ChatGPT. Aucune dépense. Aucun nom ni adresse personnelle (dépôt public).
-- Travail sur `claude/affectionate-cerf-5yropp`, versions testées poussées sur `main` (publiée par Cloudflare).
-- Ne jamais présenter une façade inventée comme réelle.
-- Relance horaire : tâche planifiée « Reprise Bray-sur-Seine 3D », à supprimer à la fin.
+## Fait
+- Toute la zone : 400 tuiles, 2 780 corps de bâtiments, 24 000 arbres, routes, trottoirs, clôtures, ponts, eau.
+- Église de Bray modélisée à la main (emprise et hauteurs réelles), flèches de Mousseaux et de Mouy.
+- Client Three.js : marche, collisions, ombres, plan, noms de rues, téléportation, tactile, qualité automatique.
 
-## Reprendre sur une machine vierge
-1. `bash tools/setup.sh` (Blender en module Python dans `work/venv`)
-2. `work/venv/bin/python tools/fetch.py` (données IGN et OSM dans `work/raw`, non versionnées)
-3. `graphify hook install && graphify update .`
+## Choix notés
+- Worker à fichiers statiques au lieu de Cloudflare Pages (créé ainsi par Cloudflare, même usage).
+- Façades, clôtures, voitures et lampadaires : inventés de façon plausible. Emprises, hauteurs, toits, rues, arbres : réels.
+- Repère : x = E − 717759, z = −(N − 6812717), y = altitude − 50.
+
+## À faire
+- Vues de contrôle du dessus à 10 endroits, tour des lieux, herbe en relief, occlusion ambiante, finitions.

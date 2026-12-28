@@ -6,6 +6,7 @@ from shapely.geometry import shape, Polygon, LineString, MultiPolygon, Point, bo
 from shapely.ops import unary_union
 from shapely import STRtree
 from scipy import ndimage as ndi
+from PIL import Image, ImageDraw
 from common import *
 import rasters as R, landmarks
 B = R.B
@@ -218,7 +219,7 @@ def roof_style(b, r):
     flatish = r.kind == 'flat' or r.r/r.W < .3
     if b.toit == '2' or (red < 4 and lum < 125 and not flatish): return SLATE, np.array([112, 118, 126])*(.8+.4*rnd(b.id)[3])
     if red > 9 and not (flatish and b.big):
-        c = b.rc*np.array([1.08, .98, .92]); c = c*(118/max(c.mean(), 60))**.45
+        c = b.rc*np.array([1.03, .985, .95]); c = c*(112/max(c.mean(), 60))**.5; c = c*.72+c.mean()*np.array([1.05, 1, .95])*.28
         return (TILE_OLD if b.old else TILE_MEC), c
     if flatish and lum > 175: return METAL, np.clip(b.rc*.95, 0, 225)
     if flatish: return (GRAVEL if r.kind == 'flat' and not b.light else METAL), np.clip(b.rc*.95, 60, 210)
@@ -723,7 +724,7 @@ def bridge_mesh(r, M, seg):
         for i in range(k):
             A, D = a+(d-a)*i/k, a+(d-a)*(i+1)/k; up = np.array([0, 0, 1])
             f = lambda q, o, dz: [*(q[:2]+n*o), q[2]+dz]
-            M.quad(f(A, -w, .03), f(D, -w, .03), f(D, w, .03), f(A, w, .03), up, (118, 116, 114), ASPHALT if pv else GRAVEL)
+            M.quad(f(A, -w, .03), f(D, -w, .03), f(D, w, .03), f(A, w, .03), up, (134, 132, 129), ASPHALT if pv else GRAVEL)
             for s in (1, -1):
                 lo, hi = (w, hw) if s > 0 else (-hw, -w)
                 if pv:
@@ -747,9 +748,9 @@ def tile(key):
         c = b.p.centroid
         if x0 <= c.x < x0+TILE and y0 <= c.y < y0+TILE: build_building(b, M, inst, seg, ctx)
     nb = M.n
-    rp = RP.intersection(bx); drape(rp, o, M, gr, .03, (112, 111, 110), ASPHALT, skirt=(-.35, (90, 84, 76), ASPHALT), clip=clip)
-    drape(Pk.intersection(bx), o, M, gr, .03, (124, 122, 120), ASPHALT, skirt=(-.35, (90, 84, 76), ASPHALT), clip=clip)
-    sw = SW.intersection(bx); curb = sw.intersection(RP.buffer(.16)); drape(sw.difference(curb), o, M, gr, .12, (150, 146, 140), ASPHALT, skirt=(-.3, (178, 174, 166), CONCRETE), clip=clip)
+    rp = RP.intersection(bx); drape(rp, o, M, gr, .03, (134, 132, 129), ASPHALT, skirt=(-.35, (90, 84, 76), ASPHALT), clip=clip)
+    drape(Pk.intersection(bx), o, M, gr, .03, (140, 138, 135), ASPHALT, skirt=(-.35, (90, 84, 76), ASPHALT), clip=clip)
+    sw = SW.intersection(bx); curb = sw.intersection(RP.buffer(.16)); drape(sw.difference(curb), o, M, gr, .12, (158, 154, 148), ASPHALT, skirt=(-.3, (178, 174, 166), CONCRETE), clip=clip)
     drape(curb, o, M, gr, .125, (190, 186, 178), CONCRETE, skirt=(-.3, (186, 182, 174), CONCRETE), clip=clip)
     for g in marks_in(mtree, marks, bx): drape(g, o, M, gr, .045, (232, 232, 228), ASPHALT)
     for g in marks_in(ztree, zebra, bx): drape(g, o, M, gr, .045, (236, 236, 232), ASPHALT)
@@ -764,6 +765,7 @@ def tile(key):
         if k == 'car' and x0 <= x < x0+TILE and y0 <= y < y0+TILE:
             t_, n_, c_ = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)]), np.array([x, y]); Z = float(gr.z(x, y)); Rq = [c_+t_*u+n_*v for u, v in ((-2, -.85), (2, -.85), (2, .85), (-2, .85))]
             for u_, v_ in zip(Rq, Rq[1:]+Rq[:1]): seg.append((*u_, *v_, Z-.3, Z+1.4))
+    if x0 <= E0-359.5 < x0+TILE and y0 <= N0+354 < y0+TILE: landmarks.peniche(M, inst, K, float(R.sample(gr.level, 1, np.array([E0-359.5]), np.array([N0+356]))[0]))
     # eau : surface plane par petites cellules
     W = Mesh()
     for g in water:
@@ -785,6 +787,10 @@ def tile(key):
     if inst:
         a = np.array([i[:7] for i in inst], float); col = np.clip(np.array([i[7:10] for i in inst], float), 0, 255)
         A['ip'] = P(a[:, 1], a[:, 2], a[:, 3]); A['ir'] = np.c_[np.round((a[:, 4] % (2*np.pi))/(2*np.pi)*65535) % 65536, a[:, 5]*100, a[:, 6]*100].astype(np.uint16); A['ic'] = np.c_[a[:, 0], col].astype(np.uint8)
+    im = Image.new('L', (250, 250)); dr = ImageDraw.Draw(im)      # emprise des bâtiments à 1 m : évite d'arriver dans une maison
+    for b in bl:
+        if b.p.intersects(bx): dr.polygon([(px-x0, y0+TILE-py) for px, py, *_ in b.p.exterior.coords], fill=255)
+    if im.getbbox(): A['bm'] = np.packbits(np.array(im).ravel() > 0)
     t = T[(T[:, 0] >= x0) & (T[:, 0] < x0+TILE) & (T[:, 1] >= y0) & (T[:, 1] < y0+TILE)]
     if len(t): A['tp'] = P(t[:, 0], t[:, 1], t[:, 2]); A['tr'] = np.c_[t[:, 5], np.clip(t[:, 4]*25, 0, 255), np.clip(t[:, 3]*5, 0, 255), (t[:, 0]*37 % 1)*255].astype(np.uint8)
     if seg:
@@ -823,6 +829,15 @@ def far_bin():
     t = T; A = dict(p=np.round(P*6).astype(np.int16), n=np.c_[np.round(N*127), np.zeros(len(N))].astype(np.int8), c=C.astype(np.uint8), i=I.astype(np.uint32), r=np.array(rng, np.int32).astype('<i4').view(np.uint32),
         tp=np.round(np.c_[t[:, 0]-E0, t[:, 2]-H0, -(t[:, 1]-N0)]*6).astype(np.int16), tr=np.c_[t[:, 5], np.clip(t[:, 4]*25, 0, 255), np.clip(t[:, 3]*5, 0, 255), (t[:, 0]*37 % 1)*255].astype(np.uint8))
     write_tile(f'{OUT}/far.bin', {}, A); print('horizon : %d sommets, %d triangles, %.0f Ko' % (len(P), len(I)//3, os.path.getsize(f'{OUT}/far.bin')/1e3))
+SPOTS = [("Église de Bray", None, (-262, -86, 60)), ('Mairie de Bray', (-31, 60), None), ('Place Carnot', (-96, 216), None), ('Place Gambetta', (-316, 295), None), ('Pont sur la Seine', None, (-316.5, -372, 100)), ('Quai de Seine', None, (-262, -335, 330)), ('Cinéma', (-169, 110), None), ('Collège', (100, 274*-1), None),
+    ('Église de Mousseaux', (-873, -517), None), ('Mairie de Mousseaux', (-872, -477), None), ('Église de Mouy', (58, 595), None), ('Camping', (687, 18), None), ('Base aquatique', (451, 47), None)]
+def spots():
+    pr = [r for r in rd if r['paved'] and r['lv'] == 0]; tr = STRtree([r['l'] for r in pr]); out = []
+    for n, p, fix in SPOTS:
+        if fix: out.append(dict(n=n, x=fix[0], z=fix[1], a=fix[2])); continue
+        P = Point(E0+p[0], N0+p[1]); r = pr[tr.nearest(P)]; q = r['l'].interpolate(r['l'].project(P)); d = np.array([q.x-P.x, q.y-P.y]); d /= max(np.linalg.norm(d), .1); q = np.array([q.x, q.y])+d*(r['w']/2-.6)
+        out.append(dict(n=n, x=round(float(q[0]-E0), 1), z=round(float(-(q[1]-N0)), 1), a=round(math.degrees(math.atan2(-d[0], -d[1])) % 360)))
+    return out
 def world_json(done):
     names = collections.defaultdict(list)
     for r in rd:
@@ -833,7 +848,7 @@ def world_json(done):
     for c, t in ways:
         if t.get('power') == 'minor_line' and t.get('cables') != 'underground': wires.append([round(float(v), 1) for x, y in c for v in (x-E0, float(gr.z(x, y))-H0, -(y-N0))])
     br = [dict(p=[[round(float(x-E0), 2), round(float(z-H0), 2), round(float(-(y-N0)), 2)] for x, y, z in r['c']], w=round(r['w']/2+(1.35 if r['paved'] else .3), 2)) for r in bridges]
-    json.dump(dict(tile=TILE, step=G, h0=H0, kinds=KINDS, bounds=[B[0]-E0, -(B[3]-N0), B[2]-E0, -(B[1]-N0)], tiles=[list(k) for k in sorted(done)], roads=[dict(n=accent(n), l=l) for n, l in names.items()], communes=com, places=pl, wires=wires, bridges=br), open(f'{OUT}/world.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+    json.dump(dict(tile=TILE, step=G, h0=H0, kinds=KINDS, bounds=[B[0]-E0, -(B[3]-N0), B[2]-E0, -(B[1]-N0)], tiles=[list(k) for k in sorted(done)], roads=[dict(n=accent(n), l=l) for n, l in names.items()], communes=com, places=pl, spots=spots(), wires=wires, bridges=br), open(f'{OUT}/world.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 
 def main():
     import multiprocessing as mp

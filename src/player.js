@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-const R = .28, EYE = 1.66;
+const R = .36, EYE = 1.66;
 // Promeneur : clavier (position physique des touches), souris, écran tactile, collisions.
 export class Player {
   constructor(world, camera, dom) {
@@ -38,6 +38,6 @@ export class Player {
       if (D < R && D > 1e-5) { this.pos.x += ex / D * (R - D); this.pos.z += ez / D * (R - D); hit = true; } }); if (!hit) break; }
   }
   // après une téléportation : cherche l'endroit dégagé le plus proche
-  free(x, z) { let m = 9; this.w.obstacles(x, z, (g, q, cx, cz) => { const ax = g[q] / 100 + cx, az = g[q + 1] / 100 + cz, dx = g[q + 2] / 100 + cx - ax, dz = g[q + 3] / 100 + cz - az, L = dx * dx + dz * dz || 1e-6, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L)); m = Math.min(m, Math.hypot(x - ax - dx * t, z - az - dz * t)); }); return m > .5; }
-  unstick() { for (let r = 0; r < 12; r += .5) for (let a = 0; a < 6.28; a += .5) { const x = this.pos.x + Math.cos(a) * r, z = this.pos.z + Math.sin(a) * r; if (this.free(x, z)) { this.pos.x = x; this.pos.z = z; const f = this.floor(x, z, 1e4); if (f !== null) this.pos.y = f; return; } } }
+  free(x, z) { if (this.w.inside(x, z)) return false; let m = 9; this.w.obstacles(x, z, (g, q, cx, cz) => { const ax = g[q] / 100 + cx, az = g[q + 1] / 100 + cz, dx = g[q + 2] / 100 + cx - ax, dz = g[q + 3] / 100 + cz - az, L = dx * dx + dz * dz || 1e-6, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L)); m = Math.min(m, Math.hypot(x - ax - dx * t, z - az - dz * t)); }); return m > .5; }
+  unstick() { for (let r = 0; r < 60; r += r < 6 ? .5 : 1.5) for (let a = 0; a < 6.28; a += r < 6 ? .5 : .25) { const x = this.pos.x + Math.cos(a) * r, z = this.pos.z + Math.sin(a) * r; if (this.free(x, z)) { this.pos.x = x; this.pos.z = z; const f = this.floor(x, z, 1e4); if (f !== null) this.pos.y = f; return; } } }
 }

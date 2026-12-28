@@ -85,7 +85,7 @@ export function groundMaterial(tO, tM, cx, cz, T) {
           det = ( g * w.r + s * w.g + h * w.b + f * w.a ) / .35;
           dn = texture( tNor, vec3( p / rep[ 12 ], 12. ) ).rgb * w.r + texture( tNor, vec3( p / rep[ 13 ], 13. ) ).rgb * w.g + texture( tNor, vec3( p / rep[ 11 ], 11. ) ).rgb * w.b + texture( tNor, vec3( p / rep[ 14 ], 14. ) ).rgb * w.a; }
         vec3 base = mix( ph, mix( ph, phB, .55 ), nr ); float mac = .86 + .28 * vnoise( p * .21 );
-        base = mix( base, vec3( dot( base, vec3( .3, .59, .11 ) ) ) * vec3( .98, 1.06, .70 ), w.r * .35 );      // herbe un peu moins terne que sur la photo
+        base = mix( base, vec3( dot( base, vec3( .3, .59, .11 ) ) ) * vec3( .90, 1.08, .52 ), w.r * .55 );      // herbe un peu moins terne que sur la photo
         base = base * 1.12 / ( 1. + .75 * dot( base, vec3( .3, .59, .11 ) ) ); diffuseColor.rgb = clamp( base * mix( vec3( 1. ), det * mac, nr ), 0., .9 );`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 1.;')
       .replace('#include <normal_fragment_maps>', 'normal = bump( normal, p, dn.rg, nr * .9 );')
@@ -100,7 +100,7 @@ export function farMaterial(tex) {
 }
 // ---- eau : reflets du ciel et vaguelettes
 export function waterMaterial() {
-  return std({ color: 0x2c3a2c, roughness: .07, metalness: 0, envMapIntensity: 1.15 }, 'water', sh => {
+  return std({ color: 0x3d4a38, roughness: .07, metalness: 0, envMapIntensity: 1.15 }, 'water', sh => {
     sh.uniforms.time = U.time; sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = ( modelMatrix * vec4( position, 1. ) ).xyz;');
     sh.fragmentShader = 'uniform float time; varying vec3 vW;\n' + sh.fragmentShader.replace('void main() {', PERTURB + `float wh( vec2 p ) { return vnoise( p * vec2( .9, 1.3 ) + vec2( time * .35, time * .16 ) ) * .5 + vnoise( p * 2.7 + vec2( - time * .4, time * .55 ) ) * .28 + vnoise( p * 7. + vec2( time * .9, - time * .6 ) ) * .10; }
       void main() {`)
@@ -139,7 +139,7 @@ export function treeMaterial() {
   return std({ side: THREE.DoubleSide, roughness: .85, alphaTest: .4, alphaToCoverage: true }, 'tree', sh => {
     Object.assign(sh.uniforms, { tLeaf: U.tLeaf, time: U.time, tMat: U.tMat, tNor: U.tNor });
     sh.vertexShader = T_PARS + sh.vertexShader.replace('#include <beginnormal_vertex>', T_POS + 'vec3 objectNormal = iR * normalize( normal / vec3( iA.y, iA.z, iA.y ) * iA.y );').replace('#include <begin_vertex>', SWAY + 'vec3 transformed = iR * ( position * iA.yzy ) + iP; transformed.xz += wind; vL = uvl; vC = vec4( iC.rgb / 255. * 1.35, c2.y / 255. * ( c2.x > 100. ? 1. : - 1. ) );');
-    sh.fragmentShader = 'precision highp sampler2DArray;\nuniform sampler2D tLeaf; uniform sampler2DArray tMat; varying vec2 vL; varying vec4 vC;\n' + sh.fragmentShader.replace('#include <map_fragment>', `float ao = abs( vC.a ); if ( vC.a > 0. ) { vec4 t = texture2D( tLeaf, vL ); float mip = textureQueryLodX( vL ); diffuseColor = vec4( t.rgb * vC.rgb, t.a * ( 1. + mip * .28 ) ); } else { diffuseColor = vec4( vec3( .20, .165, .125 ) * texture( tMat, vec3( vL * vec2( 1., .5 ), 2. ) ).rgb / .35, 1. ); }`)
+    sh.fragmentShader = 'precision highp sampler2DArray;\nuniform sampler2D tLeaf; uniform sampler2DArray tMat; varying vec2 vL; varying vec4 vC;\n' + sh.fragmentShader.replace('#include <map_fragment>', `float ao = abs( vC.a ); if ( vC.a > 0. ) { vec4 t = texture2D( tLeaf, vL ); float mip = textureQueryLodX( vL ); diffuseColor = vec4( t.rgb * vC.rgb, t.a * ( 1. + mip * .28 ) * smoothstep( .5, 2.2, length( vViewPosition ) ) ); } else { diffuseColor = vec4( vec3( .20, .165, .125 ) * texture( tMat, vec3( vL * vec2( 1., .5 ), 2. ) ).rgb / .35, 1. ); }`)
       .replace('void main() {', 'float textureQueryLodX( vec2 u ) { vec2 d = fwidth( u ) * vec2( 2048., 512. ); return max( 0., log2( max( d.x, d.y ) ) ); }\nvoid main() {')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.indirectDiffuse *= ao * ao; reflectedLight.indirectSpecular *= ao * .3; reflectedLight.directDiffuse *= .35 + .65 * ao; if ( vC.a > 0. ) reflectedLight.directDiffuse += diffuseColor.rgb * vec3( 1.1, 1.25, .5 ) * .16 * ao;`);
@@ -161,4 +161,17 @@ export function impostorMaterial() {
 export function captureMaterial(normals) {
   return new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { tLeaf: U.tLeaf }, vertexShader: 'attribute vec2 c2, uvl; varying vec2 vL; varying vec2 vC; varying vec3 vN; void main() { vL = uvl; vC = c2; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1. ); }',
     fragmentShader: `uniform sampler2D tLeaf; varying vec2 vL, vC; varying vec3 vN; void main() { vec3 c = vec3( .20, .165, .125 ); if ( vC.x > 100. ) { vec4 t = texture2D( tLeaf, vL ); if ( t.a < .4 ) discard; c = t.rgb; } vec3 n = normalize( vN ); gl_FragColor = vec4( ${normals ? 'n * .5 + .5' : 'c * ( .4 + .6 * vC.y / 255. )'}, 1. ); }` });
+}
+// ---- touffes d'herbe autour du promeneur
+export function grassTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d'), r = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
+  for (let k = 0; k < 120; k++) { const t = k / 120, x = 40 + r() * 432, h = 90 + r() * 160 * (.5 + .5 * t), b = (r() - .5) * 90, w = 3.5 + r() * 4, l = 95 + 110 * t * (.6 + .4 * r()); g.beginPath(); g.moveTo(x - w, 256); g.quadraticCurveTo(x - w * .6 + b * .2, 256 - h * .6, x + b, 256 - h); g.quadraticCurveTo(x + w * .8 + b * .25, 256 - h * .55, x + w, 256); const q = g.createLinearGradient(0, 256, 0, 256 - h); q.addColorStop(0, `rgb(${l * .55},${l * .6},${l * .5})`); q.addColorStop(1, `rgb(${l},${l},${l * .86})`); g.fillStyle = q; g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+export function grassMaterial() {
+  return std({ side: THREE.DoubleSide, roughness: .9, alphaTest: .35, alphaToCoverage: true }, 'grass', sh => {
+    Object.assign(sh.uniforms, { tB: U.tBlade, time: U.time });
+    sh.vertexShader = 'attribute vec3 iP; attribute vec4 iA; attribute vec4 iC; varying vec2 vL; varying vec3 vTi; uniform float time;\n' + sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3( 0., 1., 0. );').replace('#include <begin_vertex>', 'float ca = cos( iA.x ), sa = sin( iA.x ); vec3 q = vec3( position.x * iA.y, position.y * iA.z, position.z * iA.y ); vec3 transformed = vec3( ca * q.x + sa * q.z, q.y, - sa * q.x + ca * q.z ) + iP; transformed.xz += vec2( sin( time * 1.7 + iP.x * .7 ), cos( time * 1.3 + iP.z * .6 ) ) * .035 * position.y; vL = uv; vTi = iC.rgb / 255.;');
+    sh.fragmentShader = 'uniform sampler2D tB; varying vec2 vL; varying vec3 vTi;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'vec4 t = texture2D( tB, vL ); vec3 gb = pow( vTi, vec3( 2.2 ) ); float gl = dot( gb, vec3( .3, .59, .11 ) ); gb = mix( gb, gl * vec3( .90, 1.08, .52 ), .6 ) * 1.12 / ( 1. + .75 * gl ); diffuseColor = vec4( gb * ( .6 + t.rgb * 3.4 ), t.a );').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= .6 + .6 * vL.y; reflectedLight.directDiffuse *= .72 + .4 * vL.y; reflectedLight.indirectSpecular *= .15; reflectedLight.directSpecular *= .2;');
+  });
 }
