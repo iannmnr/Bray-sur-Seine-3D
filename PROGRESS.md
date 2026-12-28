@@ -10,15 +10,22 @@ Mise en ligne : un push sur `main` publie `site/` (Worker Cloudflare à fichiers
 4. `npm run build` assemble `src/` dans `site/app.js`
 5. Contrôles : `node tools/tests/vues.mjs work/vue 1100 680 '[[x,y,z,cx,cy,cz]]'` et `node tools/tests/marche.mjs work/marche`
 
-## Fait
+## Fait (projet terminé, version en ligne)
 - Toute la zone : 400 tuiles, 2 780 corps de bâtiments, 24 000 arbres, routes, trottoirs, clôtures, ponts, eau.
-- Église de Bray modélisée à la main (emprise et hauteurs réelles), flèches de Mousseaux et de Mouy.
-- Client Three.js : marche, collisions, ombres, plan, noms de rues, téléportation, tactile, qualité automatique.
+- Église de Bray modélisée à la main (emprise et hauteurs réelles), flèches de Mousseaux et de Mouy, péniche du quai.
+- 157 plaques de rue, 14 enseignes d'équipements publics, 3 panneaux d'entrée de ville, drapeaux, voitures garées.
+- Client Three.js : marche, collisions, nage lente, ombres, occlusion ambiante, herbe, plan, téléportation, tactile, qualité automatique.
+
+## Contrôles passés
+- 10 vues du dessus comparées à la photo aérienne ; marche (rue, trottoir, jardin, mur, berge, pont, changement de tuile) sans erreur de console, en local et sur le site public.
+- `tools/tests/acces.py` : 97,7 à 99,3 % des espaces extérieurs atteignables à pied dans 4 secteurs. `tools/tests/tactile.mjs` : téléphone. `tools/tests/perf.mjs` : premier chargement 21,6 Mo.
+- Non mesuré : fluidité sur un vrai ordinateur (rendu logiciel seulement ici).
 
 ## Choix notés
 - Worker à fichiers statiques au lieu de Cloudflare Pages (créé ainsi par Cloudflare, même usage).
-- Façades, clôtures, voitures et lampadaires : inventés de façon plausible. Emprises, hauteurs, toits, rues, arbres : réels.
+- Inventés de façon plausible : façades, clôtures, voitures, lampadaires, emplacement des plaques et enseignes. Réels : emprises, hauteurs, toits, rues et leurs noms, relief, arbres.
+- Panoramax ne couvre que la déviation sud : deux photos ont servi de comparaison, aucune n'est publiée. Pas de dossier « Bray 3D » dans Drive.
 - Repère : x = E − 717759, z = −(N − 6812717), y = altitude − 50.
 
-## À faire
-- Vues de contrôle du dessus à 10 endroits, tour des lieux, herbe en relief, occlusion ambiante, finitions.
+## Idées pour la suite
+- Façades fidèles à partir de photos personnelles (Grande Rue, place du Général de Gaulle, rue Victor Hugo, quai de l'Île, Grande Rue de Mousseaux).

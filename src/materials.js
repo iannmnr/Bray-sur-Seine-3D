@@ -100,7 +100,7 @@ export function farMaterial(tex) {
 }
 // ---- eau : reflets du ciel et vaguelettes
 export function waterMaterial() {
-  return std({ color: 0x3d4a38, roughness: .07, metalness: 0, envMapIntensity: 1.15 }, 'water', sh => {
+  return std({ color: 0x464e44, roughness: .07, metalness: 0, envMapIntensity: 1.15 }, 'water', sh => {
     sh.uniforms.time = U.time; sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = ( modelMatrix * vec4( position, 1. ) ).xyz;');
     sh.fragmentShader = 'uniform float time; varying vec3 vW;\n' + sh.fragmentShader.replace('void main() {', PERTURB + `float wh( vec2 p ) { return vnoise( p * vec2( .9, 1.3 ) + vec2( time * .35, time * .16 ) ) * .5 + vnoise( p * 2.7 + vec2( - time * .4, time * .55 ) ) * .28 + vnoise( p * 7. + vec2( time * .9, - time * .6 ) ) * .10; }
       void main() {`)

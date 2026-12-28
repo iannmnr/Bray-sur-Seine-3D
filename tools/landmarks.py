@@ -1,7 +1,7 @@
 """Monuments modélisés à la main, d'après l'emprise cadastrale et les hauteurs relevées (surface moins terrain)."""
 import math, numpy as np
 RUB, STO, SLA, TIL, WOO, MET, CON, PLA = 2, 4, 7, 5, 16, 8, 9, 0
-WALL, TRIM, ARD, TUI = (204, 192, 168), (212, 202, 180), (98, 104, 114), (146, 114, 98)
+WALL, TRIM, ARD, TUI = (204, 192, 168), (212, 202, 180), (98, 104, 114), (142, 117, 107)
 class Kit:
     """Pièces d'architecture dans un repère local (u le long de l'axe, v en travers)."""
     def __init__(s, M, inst, K, ox, oy, deg, z0):

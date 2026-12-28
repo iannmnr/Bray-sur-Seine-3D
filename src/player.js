@@ -22,7 +22,8 @@ export class Player {
   step(dt) {
     if (this.settle) { const f = this.floor(this.pos.x, this.pos.z, 1e4); if (f === null) return; this.pos.y = f; this.settle = false; this.eye = 0; if (!this.ghost) this.unstick(); }
     const k = this.keys, on = c => k.has(c) ? 1 : 0; let mx = 0, mz = 0; if (this.active) { mx = on('KeyD') + on('ArrowRight') - on('KeyA') - on('ArrowLeft') + this.stick[0]; mz = on('KeyS') + on('ArrowDown') - on('KeyW') - on('ArrowUp') + this.stick[1]; if (on('Space')) this.jump(); }
-    const l = Math.hypot(mx, mz), sp = (on('ShiftLeft') || on('ShiftRight') || this.touchRun ? 7.4 : 3.1) * (this.ghost ? 1.8 : 1) * Math.min(1, l), c = Math.cos(this.yaw), s = Math.sin(this.yaw), tx = l ? (mx * c + mz * s) / l * sp : 0, tz = l ? (mz * c - mx * s) / l * sp : 0, a = 1 - Math.exp(-dt * (this.ground ? 12 : 3));
+    const wl = this.w.water(this.pos.x, this.pos.z), wade = wl !== null && !this.ghost ? Math.min(1, Math.max(0, (wl - this.pos.y) / 1.1)) : 0;      // de l'eau jusqu'à la taille : on nage lentement
+    const l = Math.hypot(mx, mz), sp = (on('ShiftLeft') || on('ShiftRight') || this.touchRun ? 7.4 : 3.1) * (this.ghost ? 1.8 : 1) * (1 - .72 * wade) * Math.min(1, l), c = Math.cos(this.yaw), s = Math.sin(this.yaw), tx = l ? (mx * c + mz * s) / l * sp : 0, tz = l ? (mz * c - mx * s) / l * sp : 0, a = 1 - Math.exp(-dt * (this.ground ? 12 : 3));
     this.v.x += (tx - this.v.x) * a; this.v.z += (tz - this.v.z) * a; this.v.y -= 12.5 * dt; let left = Math.hypot(this.v.x, this.v.z) * dt; const n = Math.max(1, Math.ceil(left / .12)); const ox = this.pos.x, oz = this.pos.z;
     for (let i = 0; i < n; i++) {
       const px = this.pos.x, pz = this.pos.z; this.pos.x += this.v.x * dt / n; this.pos.z += this.v.z * dt / n; if (!this.ghost) this.collide();
